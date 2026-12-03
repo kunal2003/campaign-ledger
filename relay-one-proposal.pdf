@@ -1,0 +1,32 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 1022 >>
+stream
+BT /F1 20 Tf 48 748 Td (Relay One | Kickstarter Proposal) Tj /F1 10 Tf 0 -25 Td (Campaign name: Relay One) Tj 0 -25 Td (Category: Technology) Tj 0 -25 Td (Funding goal: 30000) Tj 0 -25 Td (Reward price: 100) Tj 0 -25 Td (Variable cost per reward: 55) Tj 0 -25 Td (Fixed project costs: 12000) Tj 0 -25 Td (Cash available: 5000) Tj 0 -25 Td (Supplier deposit before payout: 8000) Tj 0 -25 Td (Reachable leads: 4000) Tj 0 -25 Td (Expected conversion: 8) Tj 0 -25 Td (Supplier capacity: 450) Tj 0 -25 Td (Campaign duration: 30) Tj 0 -25 Td (Launch month: 4) Tj 0 -25 Td (Fees assumption: 9) Tj 0 -25 Td (Supplier quote: Supplier quote R-14 specifies an $8,000 deposit before production.) Tj 0 -25 Td (Prototype evidence: Two working prototypes demonstrated to 20 pilot users.) Tj 0 -25 Td (Traction evidence: 4,000 opt-in leads from an email waitlist. Pledge conversion has not been measured.) Tj 0 -25 Td (Market evidence: Local-first home energy monitor for renters. Comparable retail products range from $89 to $149.) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1385
+%%EOF
