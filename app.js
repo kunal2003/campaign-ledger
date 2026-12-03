@@ -15,20 +15,26 @@ const initial={
   text:sampleText(relay),proposal:relay,source:'Synthetic case · Relay One',evidence:parseProposal(sampleText(relay)).evidence,
   conflicts:[],revision:1,status:'Ready for review',log:[],ran:false,options:[],published:null,chosen:null
 };
-let state;
-try { state={...initial,...JSON.parse(localStorage.getItem('campaign-intelligence-v1')||'{}')}; }
-catch { state={...initial}; }
-if(Array.isArray(state.weights)&&state.weights.length===weights.length&&state.weights.every(w=>Number.isInteger(w)&&w>0)&&state.weights.reduce((a,b)=>a+b,0)===100){
-  weights.forEach((row,i)=>row[1]=state.weights[i]);
-}
+let state={...initial,caseId:'demo-relay',log:[]};
+const defaultWeights=weights.map(row=>row[1]);
+let writes=Promise.resolve(), writeFailed=false;
+let employeeForm=false;
+const sessionChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('campaign-ledger-session'):null;
 let role=null,page='review',history=null,historyError='',selected=0,revealed=false,filter='',currentTab='Analysis';
 let pending=null,runProgress=null,working=false,toastTimer=null;
 state.caseId ||= 'legacy-active';
 function canEnroll(){return state.published?.revision===state.revision && ['Accept','Request changes'].includes(state.published.decision) && !state.onHold;}
-const save=()=>localStorage.setItem('campaign-intelligence-v1',JSON.stringify(state));
+function save(action, event){
+  const body=JSON.stringify({role,action,event,state});
+  writes=writes.then(()=>call('/api/workspace',body,'application/json')).catch(error=>{
+    writeFailed=true;
+    toast(error.message);
+  });
+}
 function log(action,details={}) {
-  state.log.unshift({time:new Date().toISOString(),actor:people[role]||'System',revision:state.revision,action,caseId:state.caseId,details:JSON.parse(JSON.stringify(details))});
-  save();
+  const event={time:new Date().toISOString(),actor:people[role]||'System',revision:state.revision,action,caseId:state.caseId,details:JSON.parse(JSON.stringify(details))};
+  state.log.unshift(event);
+  save(action,event);
 }
 function toast(message) {
   q('#toast').textContent=message;q('#toast').classList.add('visible');clearTimeout(toastTimer);
@@ -42,34 +48,65 @@ const header=(title,sub,control='')=>'<header class="page-head"><div><h1>'+title
 const panel=(title,body)=>'<section class="panel"><h2>'+title+'</h2>'+body+'</section>';
 function shell(inner) {
   const nav=role==='employee'?[['review','Campaign review','◈'],['history','Historical data','▥'],['log','Activity log','≡']]:
-    [['proposal','Proposal','▤'],['support','Campaign Intelligence','↗'],['log','Activity log','≡']];
+    [['intake','New proposal','＋'],['proposal','Submission status','▤'],...(state.enrolled&&canEnroll()?[['support','Campaign Intelligence','↗']]:[]),['log','Activity log','≡']];
   return '<div class="shell"><aside class="sidebar"><div class="brand"><span class="mark">◈</span><div>Campaign Intelligence<small>Kickstarter class prototype</small></div></div><nav>'+
     nav.map(([id,name,glyph])=>actions('nav',icon(glyph)+name,'data-page="'+id+'" class="nav '+(page===id?'active':'')+'"'+(page===id?' aria-current="page"':''))).join('')+
     '</nav><div class="sidebar-footer"><div class="avatar">'+people[role].split(' ').map(n=>n[0]).join('')+'</div><div>'+people[role]+'<small>'+role+'</small></div></div>'+
-    actions('switch','Return to case desk <span aria-hidden="true">↗</span>','class="switch"')+'</aside><main class="workspace">'+inner+'</main></div>';
+    actions('switch','Sign out','class="switch"')+'</aside><main class="workspace">'+inner+'</main></div>';
 }
-let previewRevised=false;
-function previewLedger(){
-  const plan=scenario(relay,previewRevised?{deposit:relay.cash}:{});
-  return '<figcaption class="preview-ledger"><small>RELAY ONE · SYNTHETIC WALKTHROUGH</small><h2>Can it afford to launch?</h2><dl>'+
-    [['Projected pledges',plan.pledged],['Cash needed before payout',plan.gap],['After listed costs',plan.contribution]].map(([label,n])=>'<div><dt>'+label+'</dt><dd>'+money(n)+'</dd></div>').join('')+
-    '</dl>'+actions('preview-deposit',previewRevised?'Restore original deposit':'Try a lower supplier deposit','aria-pressed="'+previewRevised+'"')+'</figcaption>';
+let proposalDraft='';
+function openWorkspace(nextRole){
+  role=nextRole;
+  if(role==='employee'){
+    page='review';
+    currentTab=state.ran?'Analysis':'Proposal';
+  }else{
+    const submitted=state.log.some(e=>e.caseId===state.caseId&&e.action==='Proposal submitted');
+    page=state.published||submitted?'proposal':'intake';
+  }
+  render();
 }
-function ledgerPress(){
-  return '<figure class="ledger-press"><div class="press-slot" aria-hidden="true"></div>'+previewLedger()+'</figure>';
+function roles(){
+  if(employeeForm) return '<main class="launchpad"><div class="launch-wrap"><section class="panel employee-login"><h1>Employee sign-in</h1><form id="employee-login"><label for="employee-code">Employee passcode</label><input id="employee-code" type="password" required autocomplete="current-password"><p id="login-error" role="alert"></p><button class="primary">Sign in</button> '+actions('cancel-login','Back','class="secondary"')+'</form></section></div></main>';
+
+  const card=(action,title,detail,glyph)=>actions(action,'<span class="launch-glyph" aria-hidden="true">'+glyph+'</span><strong>'+title+'</strong><small>'+detail+'</small><span class="launch-arrow" aria-hidden="true">↗</span>','class="launch-card"');
+  return '<main class="launchpad"><div class="launch-wrap"><header class="launch-head"><div class="brand">Campaign Intelligence</div></header><section class="wake-hero role-intro"><div class="wake-title"><h1>Campaign <em>ledger.</em></h1><p>Choose your role to follow a proposal from submission to decision.</p></div></section><nav class="launch-grid role-choices" aria-label="Choose a role">'+
+    card('creator-role','Creator','Submit a proposal and follow its review.','＋')+
+    card('role','Kickstarter employee','Review the proposal, compare scenarios and share a decision.','◈')+'</nav></div></main>';
 }
-function roles() {
-  const eligible=canEnroll();
-  const launch=(action,title,detail,glyph)=>actions(action,'<span class="launch-glyph" aria-hidden="true">'+glyph+'</span><strong>'+title+'</strong><small>'+detail+'</small><span class="launch-arrow" aria-hidden="true">↗</span>','class="launch-card"');
-  return '<main class="launchpad"><div class="launch-wrap"><header class="launch-head"><div class="brand"><span class="mark">◈</span><div>Campaign Intelligence<small>Kickstarter class prototype</small></div></div></header>'+
-    '<section class="wake-hero"><div class="wake-title"><h1>Campaign<br><em>ledger.</em></h1><p>Review a proposal, test its assumptions, or explore how past campaigns performed.</p></div>'+ledgerPress()+'</section>'+
-    '<nav class="launch-grid" aria-label="Campaign workspaces">'+
-    launch('intake','Review new campaign','Upload a proposal and start its first review.','＋')+
-    launch('role','Review current campaign','Resume the active proposal and its scenarios.','◈')+
-    launch('research','Explore campaign history','Compare past campaigns and reveal funding outcomes.','▥')+'</nav>'+
-    (Object.keys(state.archive||{}).length?panel('Other proposals',Object.entries(state.archive).map(([id,record])=>actions('restore',escapeHTML(record.proposal.title||'Untitled proposal')+' · '+escapeHTML(record.status),'class="secondary" data-id="'+escapeHTML(id)+'"')).join('')):'')+
-    (eligible?panel('Creator invitation',note(state.published.message)+compareCards([state.published.option],state.published.proposal||state.proposal)+(state.enrolled?actions('enter','Open enrolled workspace'):actions('enroll','Accept invitation and enroll'))+actions('decline','Decline support')):'')+'</div></main>';
+function clearSession(){
+  role=null;state={...initial,log:[]};history=null;pending=null;proposalDraft='';uploadedSource='';
+  render();
 }
+sessionChannel?.addEventListener('message',()=>{if(role)clearSession();});
+async function enterSession(session){
+  state={...initial,caseId:'demo-relay',log:[],...session.state};
+  weights.forEach((row,i)=>row[1]=state.weights?.[i]??defaultWeights[i]);
+  employeeForm=false;
+  history=null;
+  writeFailed=false;
+  openWorkspace(session.role);
+  if(role==='employee'){
+    try{
+      const response=await fetch('history.json');
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(role==='employee'){history=data;render();}
+    }catch{historyError='Historical data is unavailable. Sign in again to retry.';if(role==='employee')render();}
+  }
+}
+document.addEventListener('submit',async event=>{
+  if(event.target.id!=='employee-login')return;
+  event.preventDefault();
+  if(working)return;
+  working=true;
+  try{
+    const session=await call('/api/login',JSON.stringify({role:'employee',code:q('#employee-code').value}),'application/json');
+    await enterSession(session);
+  }catch(error){q('#login-error').textContent=error.message;}
+  finally{working=false;}
+});
+function archivedProposals(){return (Object.keys(state.archive||{}).length?panel('Other proposals',Object.entries(state.archive).map(([id,record])=>actions('restore',escapeHTML(record.proposal.title||'Untitled proposal')+' · '+escapeHTML(record.status),'class="secondary" data-id="'+escapeHTML(id)+'"')).join('')):'');}
 const sources=[['goal','category','duration','month'],['cash','deposit'],['price','cost','fee','fixed','goal'],['leads','conversion','traction'],['market'],['capacity','prototype','quote']];
 const rules=['Historical funding estimate at the nearest supported goal and duration for this category and month.','Available cash divided by the supplier deposit, capped at 100%.','Backers needed for the goal divided by backers needed to break even, capped at 100%.','Expected conversion divided by required conversion, capped at 100%, with a discount for missing or explicitly unmeasured traction.','A supplied market narrative earns 60% under this draft rubric. Independent market verification is still required.','Capacity divided by expected orders, capped at 100%, discounted when the quote or prototype evidence is missing.'];
 function proof(i,r,w){
@@ -192,11 +229,15 @@ function creator() {
       panel('Campaign support plan','<ol class="essentials"><li>'+escapeHTML(s.breakEven===null?'Confirm the variable costs and fees before setting the budget.':'Budget for at least '+s.breakEven+' rewards to cover listed fixed costs at the current price.')+'</li><li>'+escapeHTML(s.gap===null?'Record available project cash and the supplier’s deposit.':s.gap>0?'Obtain a revised quote or secure '+cash(s.gap)+' before payout.':'Confirm the deposit timing in writing with the supplier.')+'</li><li>'+escapeHTML(s.requiredConversion===null?'Identify one reachable audience and measure its interest before launch.':'Send a sample of your list to a prelaunch page and measure sign-ups. Recheck whether '+pct(s.requiredConversion)+' pledge conversion from your full list is plausible.')+'</li></ol>')+
       panel('Try a revision','<div class="form-row">'+revisionKeys.slice(0,3).map(key=>revisionInput(key,p)).join('')+'</div><details><summary>More proposal inputs</summary><div class="form-row">'+revisionKeys.slice(3).map(key=>revisionInput(key,p)).join('')+'</div></details><div id="rev-preview"></div><label for="proof">Proof or explanation</label><textarea id="proof" rows="2" placeholder="For example, supplier quote R-15 confirms the lower deposit."></textarea>'+actions('revision','Submit revision for review','class="primary"'));
   }
-  return header('Proposal intake','Submit a detailed proposal for the employee to review.')+
-    '<div class="casebar">'+tag('Version '+state.revision)+' '+tag(state.status,'lime')+'</div>'+
-    (state.published?panel('Latest employee decision',tag(state.published.decision,'lime')+note(state.published.message)+actions('nav','Open Campaign Intelligence','data-page="support" class="secondary"')):'')+
+  if(page==='proposal'){
+    const decision=state.published?.revision===state.revision?state.published:null;
+    return header('Submission status',escapeHTML(p.title||'Current proposal'))+panel(state.status,
+      note(decision?decision.message:'The employee can open this case in Campaign review.')+
+      (canEnroll()?compareCards([decision.option],decision.proposal||p)+(state.enrolled?actions('enter','Open enrolled workspace'):actions('enroll','Accept invitation and enroll'))+actions('decline','Decline support'):''));
+  }
+  return header('New proposal','Upload your proposal for Kickstarter to review.')+
     panel('Proposal document','<div class="file-row"><label class="file-label">Choose a PDF or text file<input id="file" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain"></label><a href="relay-one-proposal.pdf" download>Download the example PDF</a>'+actions('sample-pdf','Try example PDF','class="secondary"')+'</div>'+
-      '<label for="proposal">Proposal text</label><textarea id="proposal" rows="14" spellcheck="false">'+escapeHTML(page==='intake'?'':state.text)+'</textarea><p id="file-status" class="fine">Text-based PDF extraction runs on this Mac. Use the example field labels for offline extraction.</p>'+
+      '<label for="proposal">Proposal text</label><textarea id="proposal" rows="14" spellcheck="false">'+escapeHTML(proposalDraft)+'</textarea><p id="file-status" class="fine">Text-based PDF extraction runs on this Mac. Use the example field labels for offline extraction.</p>'+
       actions('submit','Submit proposal','class="primary" '+(working?'disabled':'')));
 }
 function analytics() {
@@ -218,7 +259,7 @@ function audit() {
     panel('Recorded events',events.length?'<div class="timeline">'+events.map(e=>'<details><summary><strong>'+escapeHTML(e.action)+'</strong><span>'+escapeHTML(e.actor)+' · v'+e.revision+' · '+escapeHTML(new Date(e.time).toLocaleString())+'</span></summary><pre>'+escapeHTML(JSON.stringify(e.details,null,2))+'</pre></details>').join('')+'</div>':note('Events appear when a proposal, review, or decision is recorded.'));
 }
 function render() {
-  q('#app').innerHTML=!role?roles():shell(page==='log'?audit():page==='history'?analytics():page==='intake'?creator():role==='employee'?employee():creator());
+  q('#app').innerHTML=!role?roles():shell(page==='log'?audit():page==='history'?analytics():page==='intake'?creator():role==='employee'?employee()+archivedProposals():creator());
   if(role==='creator'&&page==='support') previewRevision();
 }
 function archiveActive(){
@@ -262,7 +303,7 @@ async function loadProposalFile(file,name) {
   try {
     const txt=/\.pdf$/i.test(name)?(await call('/api/pdf',file,'application/pdf')).text:await file.text();
     if(q('#proposal')&&status===q('#file-status')){
-      q('#proposal').value=txt;uploadedSource=name;
+      proposalDraft=txt;q('#proposal').value=txt;uploadedSource=name;
       status.textContent='Loaded '+name+'. Review the text, then submit.';
     }
   }catch(error){status.textContent=error.message;}
@@ -270,7 +311,7 @@ async function loadProposalFile(file,name) {
 }
 document.addEventListener('change',async (event)=>{
   const el=event.target;
-  if(el.id==='case-select'&&el.value!==''){
+  if(role==='employee'&&el.id==='case-select'&&el.value!==''){
     const proposal=templates[Number(el.value)]; const text=sampleText(proposal);
     if(runProgress!==null){toast('Finish the current review first.');return;}
     updateProposal(text,parseProposal(text),'Synthetic case · '+proposal.title);state.published=null;state.chosen=null;save();currentTab='Analysis';render();
@@ -279,26 +320,43 @@ document.addEventListener('change',async (event)=>{
   if(el.id==='history-filter'){filter=el.value;selected=0;revealed=false;render();}
   if(el.id==='file'&&el.files[0]) await loadProposalFile(el.files[0],el.files[0].name);
 });
-document.addEventListener('input',e=>{if(e.target.id.startsWith('new-'))previewRevision();});
+document.addEventListener('input',e=>{if(e.target.id==='proposal')proposalDraft=e.target.value;if(e.target.id.startsWith('new-'))previewRevision();});
 document.addEventListener('click',async (event)=>{
   const b=event.target.closest('button[data-action]');
   if(!b)return;
   const a=b.dataset.action;
   if(runProgress!==null||working){toast('Let the current operation finish.');return;}
+  if(a==='role'){employeeForm=true;render();q('#employee-code').focus();return;}
+  if(a==='cancel-login'){employeeForm=false;render();return;}
+  if(a==='creator-role'){
+    working=true;
+    try{await enterSession(await call('/api/login','{"role":"creator"}','application/json'));}
+    catch(error){toast(error.message);}
+    finally{working=false;}
+    return;
+  }
+  if(a==='switch'){
+    working=true;
+    try{
+      await writes;
+      await call('/api/logout','{}','application/json');
+      const unsaved=writeFailed;
+      clearSession();
+      sessionChannel?.postMessage('signed-out');
+      if(unsaved)toast('A workspace change could not be saved.');
+    }catch(error){toast(error.message);}
+    finally{working=false;}
+    return;
+  }
+  const employeeActions=['restore','tab','run','weights','suggestion','compare','add-option','publish','reveal'];
+  const creatorActions=['submit','sample-pdf','enter','enroll','decline','unable','apply-plan','revision','choose-plan'];
+  if(!role||(employeeActions.includes(a)&&role!=='employee')||(creatorActions.includes(a)&&role!=='creator'))return;
   if(a==='restore'){
     const id=b.dataset.id,record=state.archive?.[id];if(!record)return;
     archiveActive();delete state.archive[id];state={...initial,...record,archive:state.archive,log:state.log,weights:state.weights};
     pending=null;currentTab='Analysis';save();render();return;
   }
-  if(a==='preview-deposit'){
-    previewRevised=!previewRevised;
-    q('.preview-ledger').outerHTML=previewLedger();
-    q('[data-action="preview-deposit"]').focus();
-    return;
-  }
-  if(a==='research'){role='employee';page='history';render();return;}
-  if(a==='intake'){uploadedSource='';role='employee';page='intake';render();return;}
-  if(a==='decline'){role='creator';state.onHold=true;state.enrolled=false;state.status='Support declined · employee follow-up';log('Creator declined support');role=null;render();return;}
+  if(a==='decline'){role='creator';state.onHold=true;state.enrolled=false;state.status='Support declined · employee follow-up';log('Creator declined support');page='proposal';render();return;}
   if(a==='enter'||a==='enroll'){if(!canEnroll()||(a==='enter'&&!state.enrolled))return;role='creator';page='support';state.enrolled=true;log(a==='enroll'?'Creator enrolled':'Workspace opened');render();return;}
   if(a==='suggestion'){q('#human').value=b.dataset.question;q('#human').focus();return;}
   if(a==='unable'){
@@ -308,10 +366,13 @@ document.addEventListener('click',async (event)=>{
     else{state.status='Held for employee follow-up';state.onHold=true;log('Options exhausted · returned to employee review',{reason});role=null;}
     render();return;
   }
-  if(a==='role'){role='employee';page=role==='employee'?'review':'proposal';log('Workspace opened');render();return;}
   if(runProgress!==null||working){toast('Let the current operation finish.');return;}
-  if(a==='switch'){pending=null;role=null;render();return;}
-  if(a==='nav'){page=b.dataset.page;render();return;}
+  if(a==='nav'){
+    const next=b.dataset.page;
+    const allowed=role==='employee'?['review','history','log']:['proposal','intake','log',...(state.enrolled&&canEnroll()?['support']:[])];
+    if(allowed.includes(next)){page=next;render();}
+    return;
+  }
   if(a==='tab'){currentTab=b.dataset.tab;render();return;}
   if(a==='run'){
     b.disabled=true;currentTab='Analysis';runProgress=0;render();
@@ -353,7 +414,7 @@ document.addEventListener('click',async (event)=>{
       }
     }
     if(!Object.keys(parsed.values).length){q('#file-status').textContent='No fields could be extracted. Use the example’s field labels or enable the local model.';return;}
-    updateProposal(text,parsed,uploadedSource||'Entered proposal text');uploadedSource='';if(page==='intake'){page='review';currentTab='Proposal';}render();toast('Proposal is ready for employee review');return;
+    updateProposal(text,parsed,uploadedSource||'Entered proposal text');uploadedSource='';proposalDraft='';page='proposal';render();toast('Proposal is ready for employee review');return;
   }
   if(a==='compare'){
     const request=q('#human').value.trim();
@@ -416,8 +477,8 @@ document.addEventListener('click',async (event)=>{
     const changes=getRevision();const values={...state.proposal,...changes};
     const evidence={...state.evidence};for(const k of Object.keys(changes)){if(changes[k]!==state.proposal[k])evidence[k]='Creator revision · '+proof;}
     state.revision++;state.proposal=values;state.evidence=evidence;state.text=state.text+'\n\nRevision '+state.revision+'\n'+Object.entries(changes).map(([k,v])=>fieldName(k)+': '+v).join('\n')+'\nProof: '+proof;
-    state.conflicts=state.conflicts.filter(k=>!(k in changes));state.options=[];state.ran=false;state.status='Revision submitted';state.enrolled=false;role=null;
-    role='creator';log('Creator revision submitted',{proof,changes,proposal:values});role=null;render();toast('Revision is ready for a second review');return;
+    state.conflicts=state.conflicts.filter(k=>!(k in changes));state.options=[];state.ran=false;state.status='Revision submitted';state.enrolled=false;
+    role='creator';log('Creator revision submitted',{proof,changes,proposal:values});page='proposal';render();toast('Revision is ready for a second review');return;
   }
   if(a==='reveal'){revealed=true;log('Historical outcome revealed',{id:history.cases.filter(c=>c.title.toLowerCase().includes(filter.toLowerCase())||c.category.toLowerCase().includes(filter.toLowerCase()))[selected]?.id});render();return;}
   if(a==='export'){
@@ -427,4 +488,7 @@ document.addEventListener('click',async (event)=>{
   }
 });
 render();
-fetch('history.json').then(r=>{if(!r.ok)throw Error();return r.json();}).then(d=>{history=d;if(role)render();}).catch(()=>{historyError='Historical data could not load. Start the app with Launch.command.';if(page==='history')render();});
+
+fetch('/api/session').then(response=>response.json()).then(session=>{
+  if(session.role&&!role&&!working)enterSession(session);
+}).catch(()=>toast('Start Campaign Ledger with Launch.command.'));

@@ -146,3 +146,6 @@ h1,h2,h3,.brand,.launch-card strong{letter-spacing:.005em}.sidebar{background:#2
 @keyframes print-ledger{from{clip-path:inset(0 0 95%);transform:rotateX(-16deg)}to{clip-path:inset(0 -10% -10%);transform:rotateX(0)}}
 @media(max-width:700px){.wake-hero,.launch-grid{grid-template-columns:1fr}.wake-title{padding:22px}.wake-title h1{font-size:52px}.wake-title br{display:none}.wake-title em:before{content:" "}.wake-title p{margin-top:10px}.ledger-press{padding:20px 12px 28px}.launch-card{padding:13px 32px 13px 52px}.launch-glyph{position:absolute;left:15px;top:12px}}
 @media(prefers-reduced-motion:reduce){.preview-ledger,.launch-card{animation:none;transition:none}}
+.role-intro{display:block}.role-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.sidebar .switch{color:#fff;background:#47375f;border-radius:4px;padding:12px;margin-top:10px}
+@media(max-width:700px){.role-choices{grid-template-columns:1fr}}
+.employee-login{max-width:520px;margin:12vh auto 0;padding:24px}.employee-login h1{margin-bottom:20px}.employee-login [role=alert]{color:#a02132;margin-top:8px}

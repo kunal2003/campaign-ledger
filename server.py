@@ -1,6 +1,11 @@
 import functools
 import json
 import os
+import secrets
+import time
+import uuid
+from http.cookies import SimpleCookie, CookieError
+from threading import Lock
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,14 +16,117 @@ ROOT = Path(__file__).resolve().parent
 OLLAMA = 'http://127.0.0.1:11434'
 PORT = int(os.environ.get('PROTOTYPE_PORT', '8765'))
 
+EMPLOYEE_CODE = os.environ.get('CAMPAIGN_EMPLOYEE_CODE') or secrets.token_urlsafe(12)
+SESSIONS = {}
+WORKSPACE = {}
+LOCK = Lock()
+FAILED_LOGIN = []
+SESSION_TTL = 1800
+
+
+def creator_view():
+    keys = ('caseId', 'revision', 'proposal', 'text', 'evidence', 'source', 'status',
+            'published', 'enrolled', 'onHold', 'conflicts', 'chosen')
+    result = {key: WORKSPACE[key] for key in keys if key in WORKSPACE}
+    result['log'] = [event for event in WORKSPACE.get('log', [])
+                     if event.get('caseId') == WORKSPACE.get('caseId')
+                     and (event.get('actor') == 'Campaign owner'
+                          or event.get('action') == 'Employee decision shared')]
+    return result
+
+
+def save_creator(payload):
+    proposed = payload['state']
+    action = payload['action']
+    if action == 'Proposal submitted':
+        uuid.UUID(proposed['caseId'])
+        if proposed.get('revision') != 1 or proposed['caseId'] in WORKSPACE.get('archive', {}) or proposed['caseId'] == WORKSPACE.get('caseId'):
+            raise ValueError('Invalid new proposal.')
+        if WORKSPACE.get('caseId'):
+            archive = WORKSPACE.setdefault('archive', {})
+            archive[WORKSPACE['caseId']] = {
+                k: v for k, v in WORKSPACE.items() if k not in ('archive', 'log', 'weights')
+            }
+        allowed = ('caseId', 'revision', 'proposal', 'text', 'evidence', 'source', 'conflicts')
+        WORKSPACE.update({key: proposed[key] for key in allowed})
+        WORKSPACE.update(status='Ready for review', ran=False, options=[], published=None,
+                         enrolled=False, onHold=False, chosen=None)
+    elif proposed.get('caseId') != WORKSPACE.get('caseId'):
+        raise ValueError('This proposal changed. Sign in again to load the current case.')
+    elif action == 'Creator revision submitted':
+        decision = WORKSPACE.get('published') or {}
+        revision = WORKSPACE.get('revision')
+        if (not WORKSPACE.get('enrolled') or WORKSPACE.get('onHold')
+                or decision.get('revision') != revision or proposed.get('revision') != revision + 1):
+            raise ValueError('The current case is unavailable for revision.')
+        for key in ('revision', 'proposal', 'text', 'evidence', 'conflicts'):
+            WORKSPACE[key] = proposed[key]
+        WORKSPACE.update(ran=False, options=[], status='Revision submitted', enrolled=False)
+    elif action in ('Creator enrolled', 'Creator declined support', 'Fallback activated',
+                    'Scenario unavailable', 'Options exhausted · returned to employee review'):
+        decision = WORKSPACE.get('published') or {}
+        if (decision.get('decision') not in ('Accept', 'Request changes')
+                or decision.get('revision') != WORKSPACE.get('revision') or WORKSPACE.get('onHold')):
+            raise ValueError('This invitation is no longer available.')
+        if action == 'Creator enrolled':
+            WORKSPACE['enrolled'] = True
+        elif action == 'Creator declined support':
+            WORKSPACE.update(onHold=True, enrolled=False, status='Support declined · employee follow-up')
+        elif not WORKSPACE.get('enrolled') or decision['decision'] != 'Request changes':
+            raise ValueError('The current case has no active change request.')
+        elif action == 'Fallback activated' and decision.get('backup'):
+            decision.update(option=decision['backup'], backup=None,
+                            message='Fallback activated. Verify its assumptions before submitting a revision.')
+        elif action == 'Options exhausted · returned to employee review' and not decision.get('backup'):
+            WORKSPACE.update(onHold=True, enrolled=False, status='Held for employee follow-up')
+    else:
+        return
+    event = {'action': action, 'actor': 'Campaign owner', 'caseId': WORKSPACE.get('caseId'),
+             'revision': WORKSPACE.get('revision'), 'time': payload['event']['time'],
+             'details': payload['event']['details']}
+    WORKSPACE.setdefault('log', []).insert(0, event)
+
 class Handler(SimpleHTTPRequestHandler):
-    def send_json(self, data, status=200):
+    def send_json(self, data, status=200, cookie=None):
         body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
+        self.send_header('Cache-Control', 'no-store')
+        if cookie is not None:
+            self.send_header('Set-Cookie', cookie)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def session(self):
+        try:
+            cookie = SimpleCookie(self.headers.get('Cookie', '')).get('campaign_session')
+        except CookieError:
+            return None, None
+        token = cookie.value if cookie else None
+        role, expires = SESSIONS.get(token, (None, 0))
+        return token, role if expires > time.monotonic() else None
+
+    def do_GET(self):
+        if self.path == '/api/session':
+            with LOCK:
+                role = self.session()[1]
+                return self.send_json({'role': role, 'state': WORKSPACE if role == 'employee'
+                                       else creator_view() if role == 'creator' else {}})
+        if self.path == '/history.json':
+            if self.session()[1] != 'employee':
+                return self.send_json({'error': 'Employee sign-in required.'}, 403)
+            return self.send_json(json.loads((ROOT / 'history.json').read_text()))
+        if self.path not in ('/', '/index.html', '/app.js', '/engine.js', '/style.css',
+                             '/relay-one-proposal.pdf', '/analysis.R'):
+            return self.send_json({'error': 'Page unavailable.'}, 404)
+        return super().do_GET()
+
+    def do_HEAD(self):
+        if self.path not in ('/', '/index.html', '/app.js', '/engine.js', '/style.css',
+                             '/relay-one-proposal.pdf', '/analysis.R'):
+            return self.send_error(404)
+        return super().do_HEAD()
 
     def do_POST(self):
         if self.headers.get('Origin') not in (None, f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}'):
@@ -27,6 +135,45 @@ class Handler(SimpleHTTPRequestHandler):
         if not 0 < length <= 10_000_000:
             return self.send_json({'error': 'Upload a file under 10 MB.'}, 413)
         raw = self.rfile.read(length)
+        token, role = self.session()
+        if self.path in ('/api/login', '/api/logout', '/api/workspace'):
+            try:
+                data = json.loads(raw)
+                with LOCK:
+                    if self.path == '/api/logout':
+                        SESSIONS.pop(token, None)
+                        return self.send_json({}, cookie='campaign_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
+                    if self.path == '/api/login':
+                        if role:
+                            return self.send_json({'error': 'Sign out before changing roles.'}, 409)
+                        requested = data.get('role')
+                        if requested not in ('creator', 'employee'):
+                            raise ValueError('Choose a workspace.')
+                        if requested == 'employee':
+                            now = time.monotonic()
+                            FAILED_LOGIN[:] = [attempt for attempt in FAILED_LOGIN if now - attempt < 60]
+                            if len(FAILED_LOGIN) >= 5:
+                                return self.send_json({'error': 'Too many attempts. Try again in one minute.'}, 429)
+                            if not secrets.compare_digest(str(data.get('code', '')).encode(), EMPLOYEE_CODE.encode()):
+                                FAILED_LOGIN.append(now)
+                                return self.send_json({'error': 'Incorrect employee passcode.'}, 401)
+                        token = secrets.token_urlsafe(32)
+                        SESSIONS[token] = (requested, time.monotonic() + SESSION_TTL)
+                        return self.send_json({'role': requested, 'state': WORKSPACE if requested == 'employee' else creator_view()},
+                                              cookie=f'campaign_session={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict')
+                    if data.get('role') != role:
+                        return self.send_json({'error': 'Your session changed. Sign in again.'}, 403)
+                    if role == 'employee':
+                        WORKSPACE.update(data['state'])
+                    elif role == 'creator':
+                        save_creator(data)
+                    else:
+                        return self.send_json({'error': 'Sign in again to continue.'}, 401)
+                    return self.send_json({})
+            except (KeyError, ValueError, TypeError, AttributeError) as error:
+                return self.send_json({'error': str(error)}, 400)
+        if role not in ('creator', 'employee'):
+            return self.send_json({'error': 'Sign in to continue.'}, 401)
         if self.path == '/api/pdf':
             if not raw.startswith(b'%PDF-'):
                 return self.send_json({'error':'Choose a PDF file or paste the proposal text.'}, 400)
@@ -58,5 +205,6 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({'error':'Unknown action.'}, 404)
 
 if __name__ == '__main__':
+    print(f'Employee passcode: {EMPLOYEE_CODE}', flush=True)
     print(f'Prototype 1 running at http://127.0.0.1:{PORT}', flush=True)
     ThreadingHTTPServer(('127.0.0.1',PORT),functools.partial(Handler,directory=str(ROOT))).serve_forever()

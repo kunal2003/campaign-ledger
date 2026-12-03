@@ -4,14 +4,14 @@ Double-click **Launch.command** on your Mac. Leave its Terminal window open whil
 
 ## A five-minute demo
 
-1. Start at **Proposal desk**. Choose **Receive proposal**, then **Try example PDF** and **Submit proposal**.
+1. Choose **Creator**, then **Try example PDF** and **Submit proposal**. From the submission status, **Sign out**, choose **Kickstarter employee**, and enter the passcode printed in the server’s Terminal window.
 2. Run the review. Expand a weighted category and **Inspect source evidence** to see its rule, calculation, and proposal inputs.
 3. Under **Scenarios**, select a suggested question or enter a numeric alternative. Review the trade-offs and add it to the comparison.
 4. Under **Recommendation**, request changes, choose a primary scenario, and choose a distinct fallback or the employee follow-up hold. Publish the decision.
-5. Return to the case desk. Accept the creator invitation to open the support workspace. Report an obstacle to activate the fallback. If that also fails, the case returns to employee follow-up. Alternatively submit a revised plan and proof, then rerun the employee review.
+5. Sign out, then choose **Creator**. Accept the creator invitation to open the support workspace. Report an obstacle to activate the fallback. If that also fails, the case returns to employee follow-up. Alternatively submit a revised plan and proof, then rerun the employee review.
 6. Use **Activity log** to trace decisions and **Historical data** to reveal real outcomes.
 
-PDFKit reads selectable text on macOS. Scanned PDFs require an OCR pass before upload. The file is read in a temporary location on your Mac. Proposal content and activity persist in this browser's storage.
+PDFKit reads selectable text on macOS. Scanned PDFs require an OCR pass before upload. The file is read in a temporary location on your Mac. The local server holds the current demo campaign and activity in memory while running. Both roles use that same demo campaign. Employee sessions expire after 30 minutes. Set `CAMPAIGN_EMPLOYEE_CODE` before starting the server to supply a passcode, or use the generated passcode printed in Terminal.
 
 The prepared demo uses field labels and numeric scenario rules. If Ollama is already serving the installed `qwen3.5:4b` model on port 11434, the app can ask it to interpret less structured proposals or employee requests. Quoted evidence and numeric bounds are checked before results are shown. For the prepared example you can leave Ollama off.
 
