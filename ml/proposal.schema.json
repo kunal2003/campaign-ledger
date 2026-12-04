@@ -1,0 +1,289 @@
+{
+  "type": "object",
+  "required": [
+    "subcategory",
+    "launchDate",
+    "country",
+    "city",
+    "currency",
+    "created",
+    "backed",
+    "delivered",
+    "followers",
+    "adPre",
+    "adLive",
+    "stage",
+    "partner",
+    "delivery",
+    "videoSeconds",
+    "images",
+    "shipping",
+    "discount",
+    "tiers",
+    "subtitle",
+    "risks",
+    "title",
+    "idea",
+    "category",
+    "market",
+    "quote",
+    "traction",
+    "prototype",
+    "goal",
+    "price",
+    "cost",
+    "fee",
+    "fixed",
+    "cash",
+    "deposit",
+    "leads",
+    "conversion",
+    "tested",
+    "committed",
+    "capacity",
+    "duration",
+    "month"
+  ],
+  "properties": {
+    "subcategory": {
+      "description": "Choose the closest subcategory.",
+      "type": "string"
+    },
+    "launchDate": {
+      "description": "What date do you plan to launch?",
+      "type": "string",
+      "format": "date"
+    },
+    "country": {
+      "description": "Which country is the creator based in?",
+      "type": "string"
+    },
+    "city": {
+      "description": "Which city is the project based in?",
+      "type": "string"
+    },
+    "currency": {
+      "description": "Which currency are the figures in this proposal expressed in?",
+      "enum": [
+        "USD"
+      ]
+    },
+    "created": {
+      "description": "How many campaigns have you previously launched?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "backed": {
+      "description": "How many campaigns have you previously backed?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "delivered": {
+      "description": "How many earlier campaigns have you fulfilled?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "followers": {
+      "description": "What is your total following across platforms, including overlaps?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "adPre": {
+      "description": "Pre-launch advertising budget (USD)?",
+      "type": [
+        "null",
+        "number"
+      ],
+      "minimum": 0
+    },
+    "adLive": {
+      "description": "Advertising budget during funding (USD)?",
+      "type": [
+        "null",
+        "number"
+      ],
+      "minimum": 0
+    },
+    "stage": {
+      "description": "How far has development progressed?",
+      "enum": [
+        "Concept",
+        "Working prototype",
+        "Pre-production sample",
+        "Ready for production",
+        "Not applicable"
+      ]
+    },
+    "partner": {
+      "description": "Have you secured a fulfillment partner?",
+      "enum": [
+        "Yes",
+        "No",
+        "Not applicable",
+        "Unknown"
+      ]
+    },
+    "delivery": {
+      "description": "How many months after funding until delivery?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "videoSeconds": {
+      "description": "Pitch video length in seconds (0 for no video)?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "images": {
+      "description": "How many high-resolution campaign images or GIFs are ready?",
+      "type": [
+        "null",
+        "integer"
+      ],
+      "minimum": 0
+    },
+    "shipping": {
+      "description": "How will backers pay for shipping?",
+      "enum": [
+        "Included in pledge",
+        "Charged after funding",
+        "Digital only"
+      ]
+    },
+    "discount": {
+      "description": "Early-bird discount percentage (0 for none)?",
+      "type": [
+        "null",
+        "number"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "tiers": {
+      "description": "What are the prices, costs and expected mix of your rewards?",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "price",
+          "cost",
+          "share"
+        ]
+      }
+    },
+    "subtitle": {
+      "description": "What is your one-sentence campaign subtitle?",
+      "type": "string",
+      "maxLength": 135
+    },
+    "risks": {
+      "description": "What could delay delivery, how would you know, and what would you do?",
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "idea": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1
+    },
+    "market": {
+      "type": "string",
+      "minLength": 1
+    },
+    "quote": {
+      "type": "string",
+      "minLength": 1
+    },
+    "traction": {
+      "type": "string",
+      "minLength": 1
+    },
+    "prototype": {
+      "type": "string",
+      "minLength": 1
+    },
+    "goal": {
+      "type": "number",
+      "minimum": 0
+    },
+    "price": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cost": {
+      "type": "number",
+      "minimum": 0
+    },
+    "fee": {
+      "type": "number",
+      "minimum": 0
+    },
+    "fixed": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cash": {
+      "type": "number",
+      "minimum": 0
+    },
+    "deposit": {
+      "type": "number",
+      "minimum": 0
+    },
+    "leads": {
+      "type": "number",
+      "minimum": 0
+    },
+    "conversion": {
+      "type": "number",
+      "minimum": 0
+    },
+    "tested": {
+      "type": "number",
+      "minimum": 0
+    },
+    "committed": {
+      "type": "number",
+      "minimum": 0
+    },
+    "capacity": {
+      "type": "number",
+      "minimum": 0
+    },
+    "duration": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60
+    },
+    "month": {
+      "type": "number",
+      "minimum": 0
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -6,7 +6,7 @@ import urllib.request
 import uuid
 from http.cookiejar import CookieJar
 
-base, code = sys.argv[1:3]
+base = sys.argv[1]
 browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
 
@@ -23,9 +23,8 @@ def request(path, payload=None, expected=200):
 
 
 request('/history.json', expected=403)
-request('/api/login', {'role': 'employee', 'code': 'wrong'}, 401)
 request('/api/login', {'role': 'creator'})
-request('/api/login', {'role': 'employee', 'code': code}, 409)
+request('/api/login', {'role': 'employee'}, 409)
 request('/history.json', expected=403)
 request('/api/workspace', {'role': 'employee', 'state': {}}, 403)
 case = {'caseId': str(uuid.uuid4()), 'revision': 1, 'proposal': {'title': 'Access test'},
@@ -33,7 +32,7 @@ case = {'caseId': str(uuid.uuid4()), 'revision': 1, 'proposal': {'title': 'Acces
 request('/api/workspace', {'role': 'creator', 'state': case, 'action': 'Proposal submitted',
                           'event': {'details': {}, 'time': ''}})
 request('/api/logout', {})
-request('/api/login', {'role': 'employee', 'code': code})
+request('/api/login', {'role': 'employee'})
 state = request('/api/session')['state']
 assert state['proposal']['title'] == 'Access test' and state['published'] is None
 assert request('/history.json')['winner']

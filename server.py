@@ -16,11 +16,9 @@ ROOT = Path(__file__).resolve().parent
 OLLAMA = 'http://127.0.0.1:11434'
 PORT = int(os.environ.get('PROTOTYPE_PORT', '8765'))
 
-EMPLOYEE_CODE = os.environ.get('CAMPAIGN_EMPLOYEE_CODE') or secrets.token_urlsafe(12)
 SESSIONS = {}
 WORKSPACE = {}
 LOCK = Lock()
-FAILED_LOGIN = []
 SESSION_TTL = 1800
 
 
@@ -56,6 +54,10 @@ def save_creator(payload):
     elif action == 'Creator revision submitted':
         decision = WORKSPACE.get('published') or {}
         revision = WORKSPACE.get('revision')
+        receipt = payload['event']['details']
+        if (receipt.get('authorized') is not True or receipt.get('decisionId') != decision.get('decisionId')
+                or receipt.get('option') != (decision.get('option') or {}).get('name')):
+            raise ValueError('Review and authorize the latest recommendation before submitting.')
         if (not WORKSPACE.get('enrolled') or WORKSPACE.get('onHold')
                 or decision.get('revision') != revision or proposed.get('revision') != revision + 1):
             raise ValueError('The current case is unavailable for revision.')
@@ -149,14 +151,6 @@ class Handler(SimpleHTTPRequestHandler):
                         requested = data.get('role')
                         if requested not in ('creator', 'employee'):
                             raise ValueError('Choose a workspace.')
-                        if requested == 'employee':
-                            now = time.monotonic()
-                            FAILED_LOGIN[:] = [attempt for attempt in FAILED_LOGIN if now - attempt < 60]
-                            if len(FAILED_LOGIN) >= 5:
-                                return self.send_json({'error': 'Too many attempts. Try again in one minute.'}, 429)
-                            if not secrets.compare_digest(str(data.get('code', '')).encode(), EMPLOYEE_CODE.encode()):
-                                FAILED_LOGIN.append(now)
-                                return self.send_json({'error': 'Incorrect employee passcode.'}, 401)
                         token = secrets.token_urlsafe(32)
                         SESSIONS[token] = (requested, time.monotonic() + SESSION_TTL)
                         return self.send_json({'role': requested, 'state': WORKSPACE if requested == 'employee' else creator_view()},
@@ -174,6 +168,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'error': str(error)}, 400)
         if role not in ('creator', 'employee'):
             return self.send_json({'error': 'Sign in to continue.'}, 401)
+        if self.path == '/api/funding-model':
+            try:
+                inputs = json.loads(raw)
+                month = int(inputs['month'])
+                category = inputs['category']
+            except (TypeError, KeyError, ValueError):
+                return self.send_json({'error': 'Choose a category and launch month.'}, 400)
+            model = json.loads((ROOT / 'history.json').read_text())
+            grid = [row for row in model['grid'] if row['month'] == month
+                    and row['main_category'] == category]
+            return self.send_json({'winner': model['winner'], 'grid': grid})
         if self.path == '/api/pdf':
             if not raw.startswith(b'%PDF-'):
                 return self.send_json({'error':'Choose a PDF file or paste the proposal text.'}, 400)
@@ -205,6 +210,5 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({'error':'Unknown action.'}, 404)
 
 if __name__ == '__main__':
-    print(f'Employee passcode: {EMPLOYEE_CODE}', flush=True)
     print(f'Prototype 1 running at http://127.0.0.1:{PORT}', flush=True)
     ThreadingHTTPServer(('127.0.0.1',PORT),functools.partial(Handler,directory=str(ROOT))).serve_forever()

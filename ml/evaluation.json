@@ -1,0 +1,68 @@
+{
+  "source_rows": 378661,
+  "population": "USD successful and failed campaigns",
+  "counts": [
+    18000,
+    31241,
+    27561
+  ],
+  "missing": {
+    "category": 0,
+    "country": 0,
+    "launched": 0,
+    "goal": 0,
+    "duration": 0,
+    "name": 2
+  },
+  "validation": {
+    "category rate": {
+      "brier": 0.22783,
+      "auc": 0.62248,
+      "missed_successes": 9161,
+      "successful": 12207
+    },
+    "logistic mechanics": {
+      "brier": 0.21695,
+      "auc": 0.67687,
+      "missed_successes": 7072,
+      "successful": 12207
+    },
+    "forest mechanics": {
+      "brier": 0.2115,
+      "auc": 0.69819,
+      "missed_successes": 6850,
+      "successful": 12207
+    },
+    "boosted mechanics": {
+      "brier": 0.20774,
+      "auc": 0.71236,
+      "missed_successes": 6151,
+      "successful": 12207
+    },
+    "logistic expanded": {
+      "brier": 0.20398,
+      "auc": 0.72261,
+      "missed_successes": 6339,
+      "successful": 12207
+    },
+    "forest expanded": {
+      "brier": 0.20535,
+      "auc": 0.72267,
+      "missed_successes": 7051,
+      "successful": 12207
+    },
+    "boosted expanded": {
+      "brier": 0.19752,
+      "auc": 0.74279,
+      "missed_successes": 5985,
+      "successful": 12207
+    }
+  },
+  "winner": "boosted expanded",
+  "test": {
+    "brier": 0.20551,
+    "auc": 0.73577,
+    "missed_successes": 5632,
+    "successful": 11968
+  }
+}
