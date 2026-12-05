@@ -15,11 +15,31 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parent
 OLLAMA = 'http://127.0.0.1:11434'
 PORT = int(os.environ.get('PROTOTYPE_PORT', '8765'))
+WORKSPACE_FILE = Path(os.environ.get('PROTOTYPE_WORKSPACE_FILE', ROOT / 'runtime-workspace.json'))
 
 SESSIONS = {}
 WORKSPACE = {}
 LOCK = Lock()
 SESSION_TTL = 1800
+
+if WORKSPACE_FILE.exists():
+    WORKSPACE = json.loads(WORKSPACE_FILE.read_text(encoding='utf-8'))
+
+
+def persist_workspace():
+    WORKSPACE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=WORKSPACE_FILE.parent,
+                                         prefix=WORKSPACE_FILE.name + '.', suffix='.tmp', delete=False) as stream:
+            json.dump(WORKSPACE, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+            temporary_path = Path(stream.name)
+        os.replace(temporary_path, WORKSPACE_FILE)
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
 
 
 def creator_view():
@@ -51,6 +71,17 @@ def save_creator(payload):
                          enrolled=False, onHold=False, chosen=None)
     elif proposed.get('caseId') != WORKSPACE.get('caseId'):
         raise ValueError('This proposal changed. Sign in again to load the current case.')
+    elif action == 'Evidence supplied':
+        decision = WORKSPACE.get('published') or {}
+        details = payload['event']['details']
+        proof = str(details.get('proof', '')).strip()
+        if (decision.get('decision') != 'Hold for evidence' or not proof or len(proof) > 2000
+                or details.get('decisionId') != decision.get('decisionId')
+                or decision.get('revision') != WORKSPACE.get('revision')):
+            raise ValueError('Open the current evidence request before replying.')
+        WORKSPACE['text'] += '\n\nAdditional evidence: ' + proof
+        WORKSPACE.update(revision=WORKSPACE['revision'] + 1, published=None, ran=False, options=[],
+                         enrolled=False, onHold=False, status='Evidence received for review')
     elif action == 'Creator revision submitted':
         decision = WORKSPACE.get('published') or {}
         revision = WORKSPACE.get('revision')
@@ -157,12 +188,19 @@ class Handler(SimpleHTTPRequestHandler):
                                               cookie=f'campaign_session={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict')
                     if data.get('role') != role:
                         return self.send_json({'error': 'Your session changed. Sign in again.'}, 403)
+                    if role not in ('employee', 'creator'):
+                        return self.send_json({'error': 'Sign in again to continue.'}, 401)
+                    previous = json.loads(json.dumps(WORKSPACE))
                     if role == 'employee':
                         WORKSPACE.update(data['state'])
-                    elif role == 'creator':
-                        save_creator(data)
                     else:
-                        return self.send_json({'error': 'Sign in again to continue.'}, 401)
+                        save_creator(data)
+                    try:
+                        persist_workspace()
+                    except OSError:
+                        WORKSPACE.clear()
+                        WORKSPACE.update(previous)
+                        return self.send_json({'error': 'Could not save this workspace. Check the folder permissions and try again.'}, 503)
                     return self.send_json({})
             except (KeyError, ValueError, TypeError, AttributeError) as error:
                 return self.send_json({'error': str(error)}, 400)

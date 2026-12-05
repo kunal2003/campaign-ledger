@@ -185,3 +185,5 @@ h1,h2,h3,.brand,.launch-card strong{letter-spacing:.005em}.sidebar{background:#2
 .turnout-row i{height:12px;border-radius:3px;position:relative;background:#514664}
 .turnout-row b{display:block;height:100%;background:linear-gradient(90deg,#ad91d6,#ffbf83);border-radius:3px;transition:width .16s ease-out}
 .turnout-row em{position:absolute;top:-3px;height:18px;border-left:2px solid white}.turnout-row strong{text-align:right}
+
+.metric-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:1rem 0}.metric-tiles>div{background:#eee8f8;padding:12px;border-top:3px solid #66449b}.metric-tiles strong{display:block;font:700 24px monospace}.calibration-chart{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:20px}.calibration-bin{background:#30223e;color:white;padding:10px;font:12px monospace}.calibration-bin strong,.calibration-bin small{display:block;margin-top:5px}.calibration-bars{display:flex;align-items:end;gap:5px;height:68px;border-bottom:1px solid #ae9abe;margin-top:6px}.calibration-bars>*{width:40%;background:#b8a2ff}.calibration-bars>b{background:#ffb470}.calibration-bin:hover{background:#483153}

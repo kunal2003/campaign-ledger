@@ -77,8 +77,8 @@ const prompts={
   tested:'How many distinct people saw a concrete offer at this price?',committed:'How many of those people reserved or preordered?',title:'What name should a backer see on launch day?',idea:'Who experiences the problem, what happens today, and what will your first backers actually receive?',
   category:'Which category fits your idea?',market:'Name the closest alternative, its price and one reason your buyer would switch.',
   month:'When would you like to launch?',duration:'How many days will the campaign run?',
-  goal:'How much do you need to raise (USD)?',price:'What will a backer pay for your main reward (USD)?',
-  cost:'What does one reward cost to make and deliver (USD)?',fee:'What percentage of pledges have you budgeted for fees?',
+  goal:'How much do you need to raise (USD)?',price:'About how much do you expect to receive per backer on average (USD)?',
+  cost:'About how much will each reward cost to make and deliver on average (USD)?',fee:'What percentage of pledges have you budgeted for fees?',
   fixed:'What one-time costs must funding cover, excluding the per-reward costs already entered (USD)?',cash:'How much cash is available before payout (USD)?',
   deposit:'How much does your supplier require before payout (USD)?',quote:'Who supplied the estimate, when is payment due, and which terms are still unconfirmed?',
   leads:'How many unique prospects can you contact on launch day, after removing duplicates?',conversion:'What percentage do you expect will pledge?',
@@ -156,7 +156,7 @@ function question(key){
     const min=key==='duration'?1:['goal','price'].includes(key)?0.01:0;
     control='<input'+attrs+' type="number" min="'+min+'" max="'+(key==='duration'?60:kind==='percent'?100:1000000000)+'" step="'+(kind==='number'?1:0.01)+'" value="'+value+'">';
   }
-  const help={duration:'Kickstarter asks you to pick a deadline, up to 60 days. You can reach your goal earlier. We filled in 30 days as a starting point.',category:'For example, Music for an album or Games for a board game. You can also type “Unsure”.',subcategory:'Choose a suggestion or use your own words. A custom label may limit the historical comparison. You can still submit.',idea:'An album, a garden, a game or something entirely different. A sentence is enough.',quote:'“No estimate yet” is a complete answer.',market:'A name is enough. “Unsure” is fine.',traction:'For example, a past sale, a small test, or “just my estimate”.',prototype:'For example, a sketch, a rehearsal recording, a sample or “still an idea”.'};
+  const help={duration:'Kickstarter asks you to pick a deadline, up to 60 days. You can reach your goal earlier. We filled in 30 days as a starting point.',category:'For example, Music for an album or Games for a board game. You can also type “Unsure”.',subcategory:'Choose a suggestion or use your own words. A custom label may limit the historical comparison. You can still submit.',idea:'An album, a garden, a game or something entirely different. A sentence is enough.',quote:'“No estimate yet” is a complete answer.',market:'A name is enough. “Unsure” is fine.',traction:'For example, a past sale, a small test, or “just my estimate”.',prototype:'For example, a sketch, a rehearsal recording, a sample or “still an idea”.',tiers:'For each reward, enter its price, cost to make and deliver, and the share of orders you expect. Shares must add to 100%. The analysis calculates the average pledge and cost from this mix.'};
   const hint=help[key]?'<small>'+escapeHTML(help[key])+'</small>':'';
   return '<div class="journey-field"><label for="answer-'+key+'">'+prompts[key]+'</label>'+hint+control+'</div>';
 }
@@ -206,21 +206,29 @@ async function advanceProposal(){
 }
 function draftValues(){
   return {...Object.fromEntries(['country','currency','subcategory','launchDate'].filter(k=>answers[k]).map(k=>[k,answers[k]])),...Object.fromEntries(Object.keys(fields).filter(key=>answers[key]!==undefined)
-    .map(key=>[key,normalize(key,answers[key])]))};
+    .map(key=>[key,normalize(key,answers[key])])),tiers:answers.tiers?tierMix(answers.tiers)||[]:[]};
+}
+function projectInputs(p){
+  const tiers=p.tiers?.length?p.tiers:[];
+  if(!tiers.length||p.rewardMixAverage)return p;
+  const total=tiers.reduce((sum,t)=>sum+t.share,0);
+  if(Math.abs(total-100)>.001)return p;
+  return {...p,price:tiers.reduce((sum,t)=>sum+t.price*t.share/100,0),
+    cost:tiers.reduce((sum,t)=>sum+t.cost*t.share/100,0)};
 }
 function modelPanel(p){
-  const prediction=forecast(p),result=scenario(p);
-  const detail='Uses the US-dollar campaign archive, your funding goal relative to your category, campaign length, launch month and weekday. When the exact date is missing, we average the seven possible weekdays.';
-  return '<aside class="model-readout" id="creator-model"><div><small>HISTORICAL FUNDING ESTIMATE · US</small><h2>'+(prediction?percent(prediction.p):'Estimate unavailable')+'</h2>'+note(prediction?'About '+Math.round(prediction.p*100)+' in 100 at these launch settings.':'This estimate requires a supported US category, goal, launch month and duration of 1–60 days.')+
-    '<details><summary>How we estimated this</summary>'+note(detail)+note(modelEvidence())+'</details></div><div><small>YOUR BUSINESS PLAN</small><h2>' + (result.needed===null?'Backer target':result.needed+' backers needed')+'</h2>'+
-    note(result.needed===null?'Your goal and reward price determine how many pledges you need.':'At '+money(p.price)+' per reward, this many backers would cover the '+money(p.goal)+' goal.')+'</div></aside>';
+  const prediction=forecast(p),projection=projectInputs(p),result=scenario(projection);
+  const detail='A tree model ranks historical US campaigns using broad category, funding goal, goal compared with that category, campaign duration, launch month and weekday. Business plan figures are checked separately in the calculator. They do not change this funding estimate.';
+  return '<aside class="model-readout" id="creator-model"><div><small>HISTORICAL FUNDING ESTIMATE · US</small><h2>'+(prediction?percent(prediction.p):'Estimate unavailable')+'</h2>'+note(prediction?'An experimental estimate for campaigns with these launch settings. Check the test results before relying on this percentage.':'This estimate requires a supported US category, USD figures, a launch month, a positive goal and a duration of 1–60 days.')+
+    '<details><summary>How the estimate is made and tested</summary>'+note(detail)+note(modelEvidence())+'</details></div><div><small>YOUR BUSINESS PLAN</small><h2>' + (result.needed===null?'Backer target':result.needed+' backers needed')+'</h2>'+
+    note(result.needed===null?'Your goal and average pledge determine how many pledges you need.':'Using the expected reward mix, the average pledge is '+money(projection.price)+'. This many backers would cover the '+money(p.goal)+' goal.')+'</div></aside>';
 }
 function demandLab(p){
   const rate=p.conversion??0;
   return panel('Try a different turnout','<label for="demand-rate">How many out of 100 people pledge?</label><input id="demand-rate" type="range" min="0" max="100" step=".1" value="'+rate+'"><div id="demand-chart" aria-live="polite">'+demandChart(p,rate)+'</div>');
 }
 function demandChart(p,rate){
-  const s=scenario(p,{conversion:rate});
+  const s=scenario(projectInputs(p),{conversion:rate});
   return '<strong>'+rate+' out of 100 · '+(s.backers??'—')+' backers</strong>'+fundingMeter(s,p.goal)+note('Projected pledges '+money(s.pledged)+' · Funding goal '+money(p.goal));
 }
 function demoAnswers(){
@@ -228,7 +236,7 @@ function demoAnswers(){
   return Object.fromEntries(Object.entries({...relay,...extras}).map(([k,v])=>[k,String(v)]));
 }
 function preflight(submitted=null){
-  const p=submitted||draftValues(),s=scenario(p);
+  const raw=submitted||draftValues(),p=projectInputs(raw),s=scenario(p);
   const source=submitted||answers;
   const tested=Number(source.tested),committed=Number(source.committed);
   const rate=tested?100*committed/tested:null;
@@ -239,11 +247,9 @@ function preflight(submitted=null){
     s.capacityGap>0?'Confirm capacity for '+s.capacityGap+' additional rewards.':'Projected orders fit the stated supplier capacity.',
     rate===null?'Run a small reservation test at the proposed reward price to check the conversion assumption.':committed+' of '+tested+' prospects reserved ('+percent(rate/100)+'). Check whether that group represents your launch audience.'
   ];
-  const tiers=submitted?(p.tiers||[]):tierMix(answers.tiers)||[];
-  const price=tiers.length?tiers.reduce((a,t)=>a+t.price*t.share/100,0):p.price;
-  const cost=tiers.length?tiers.reduce((a,t)=>a+t.cost*t.share/100,0):p.cost;
-  const mix=scenario(p,{price,cost});
-  return header('Your launch analysis',escapeHTML(p.title)+(p.title===relay.title?' · '+(source.idea===demoAnswers().idea?'Classroom example':'Campaign projection'):''))+modelPanel(p)+demandLab(p)+panel('Reward mix at your expected sales shares',note('Average pledge '+money(price)+' · '+mix.needed+' backers to fund · '+(mix.breakEven??'unavailable')+' to break even. Reachable contacts: '+p.leads+'.'))+panel('Can the plan survive weaker demand?',
+  const tiers=p.tiers||[];
+  const hasTierMix=tiers.length>0;
+  return header('Your launch analysis',escapeHTML(p.title)+(p.title===relay.title?' · '+(source.idea===demoAnswers().idea?'Classroom example':'Campaign projection'):''))+modelPanel(p)+demandLab(p)+panel(hasTierMix?'Your expected reward mix':'Your reward economics',note((hasTierMix?tiers.length+' tiers · ':'')+'Average pledge '+money(p.price)+' · average cost '+money(p.cost)+' · '+s.needed+' backers to fund · '+(s.breakEven??'unavailable')+' to break even. Reachable contacts: '+p.leads+'.')+(hasTierMix?note('The initial budget weights each tier by its expected share of orders. Authorized revisions update the planning averages.'):'')) +panel('Can the plan survive weaker demand?',
     '<div class="table-wrap"><table><thead><tr><th>Demand assumption</th><th>Backers</th><th>Pledges</th><th>After listed costs*</th></tr></thead><tbody>'+
     [[s,'Your estimate · '+p.conversion+'%'],[challenge,rate===null?'Stress test · 20% lower conversion':'At your observed reservation rate']].map(([r,label])=>'<tr><th>'+label+'</th><td>'+r.backers+'</td><td>'+money(r.pledged)+'</td><td>'+money(r.contribution)+'</td></tr>').join('')+'</tbody></table></div>'+note('*Calculated when projected pledges reach the goal. Reservations are an indicator of demand.'))+
     panel('What to resolve before launch','<ul>'+items.map(item=>'<li>'+escapeHTML(item)+'</li>').join('')+'</ul>')+
@@ -251,10 +257,18 @@ function preflight(submitted=null){
 }
 async function submitReviewed(){
   if(chapter!==chapters.length||page!=='intake')return;
-  const values=draftValues(), evidence={};
+  const entered=draftValues(), values=projectInputs(entered), evidence={};
+  if(values.tiers?.length){
+    values.creatorEnteredAverage={price:entered.price,cost:entered.cost};
+    values.rewardMixAverage={price:values.price,cost:values.cost};
+  }
   values.fundingEstimate=forecast(values);values.observedAt=new Date().toISOString();values.idea=answers.idea;values.tested=Number(answers.tested);values.committed=Number(answers.committed);
   for(const key of Object.keys(values))if(prompts[key])evidence[key]=prompts[key]+' '+answers[key];
   for(const k of Object.keys(intakeMetrics)){const raw=answers[k];values[k]=k==='tiers'?tierMix(raw):['integer','number','percent'].includes(intakeMetrics[k][1])?(raw.toLowerCase()==='unknown'?null:Number(raw)):raw;evidence[k]=prompts[k]+' '+raw;}
+  if(values.tiers?.length){
+    evidence.price='Creator estimate '+money(entered.price)+'; calculated reward-mix average '+money(values.price)+'.';
+    evidence.cost='Creator estimate '+money(entered.cost)+'; calculated reward-mix average '+money(values.cost)+'.';
+  }
   const text=Object.values(evidence).join('\n');
   const previous=JSON.stringify(state);
   working=true;
@@ -380,7 +394,7 @@ function proof(i,r,w){
 function metricTable(r) {
   return '<div class="table-wrap"><table><thead><tr><th>Category</th><th>Weight</th><th>Score</th><th>Weighted points</th></tr></thead><tbody>'+
     weights.map(([name,w],i)=>'<tr><th scope="row"><details><summary>'+name+'</summary><p>'+escapeHTML(r.details[i])+'</p>'+proof(i,r,w)+'</details></th><td>'+w+'%</td><td>'+ (r.points[i]===null?'—':Math.round(r.points[i]*100)+' / 100')+'</td><td>'+(r.points[i]===null?'—':(r.points[i]*w).toFixed(1))+'</td></tr>').join('')+
-    '</tbody></table></div><p class="fine">Prototype rubric weights total 100%. Evidence covers '+r.coverage+'% of the rubric. Weights and scoring rules are assumptions.</p>';
+    '</tbody></table></div><p class="fine">Prototype rubric weights total 100%. Evidence covers '+r.coverage+'% of the rubric. The total is a draft review aid, not a campaign success probability or an automatic approval rule. Weights and scoring rules are assumptions.</p>';
 }
 function structuredEvidence(p){
   if(!p.launchDate)return '';
@@ -405,7 +419,7 @@ function optionsFor(p) {
   if(s.gap>0) options.push({name:'Renegotiate the deposit',changes:{deposit:p.cash},why:'Ask the supplier to cap the deposit at available cash. Requires a revised quote.'});
   if(s.unit!==null&&s.breakEven!==null&&s.needed!==null&&s.breakEven>s.needed&&p.fee<100) {
     const viable=Math.ceil((p.cost+p.fixed/s.needed)/(1-p.fee/100));
-    options.push({name:'Reprice the main reward',changes:{price:viable},why:'Illustrative price to cover costs at the planned backer count. Test conversion at the new price.'});
+    options.push({name:'Raise the average pledge',changes:{price:viable},why:'Illustrative average pledge needed to cover costs at the planned backer count. Update reward tiers and test demand at the new mix.'});
   }
   const priceChange=options.find(o=>o.changes.price);
   if(s.gap>0&&priceChange){
@@ -508,7 +522,11 @@ function planVisual(option){
 }
 function modelEvidence(){
   const {train,test}=recentModel.metrics;
-  return train.n.toLocaleString()+' unique US campaigns trained the forecast. We adjusted its probabilities on early 2026 launches. On '+test.n+' resolved launches in August–September 2026, it averaged '+percent(test.mean)+' predicted versus '+percent(test.funded/test.n)+' actually funded. Archive coverage can skew this comparison.';
+  return train.n.toLocaleString()+' distinct US campaigns trained the ranking model. Probabilities were calibrated on early 2026 launches ('+percent(recentModel.calibrationPrevalence)+' successful). On the later test set ('+test.n+' campaigns, '+test.start+' to '+test.end+'), the model ranked outcomes with ROC AUC '+test.auc.toFixed(3)+'. At a 50% cutoff it was correct '+percent(test.accuracy_at_50)+' of the time, compared with '+percent(test.funded/test.n)+' for the simple “every campaign succeeds” reference. Its probability error was '+test.brier.toFixed(3)+' Brier versus '+test.constant_base_rate_brier.toFixed(3)+' for a fixed calibration-period success rate. The test cohort had '+percent(test.funded/test.n)+' successes. Across this group the average estimate was '+percent(test.mean)+'. This is a classroom prototype signal, not a reliable approval decision.';
+}
+function calibrationChart(){
+  const bins=recentModel.metrics.test.calibration_bins;
+  return '<div class="calibration-chart" role="img" aria-label="Average model estimate compared with observed funding rate in six equal sized groups">'+bins.map((bin,index)=>'<div class="calibration-bin"><span>Group '+(index+1)+'</span><div class="calibration-bars"><i style="height:'+bin.predicted*100+'%"></i><b style="height:'+bin.observed*100+'%"></b></div><strong>'+percent(bin.predicted)+' / '+percent(bin.observed)+'</strong><small>'+bin.n+' campaigns</small></div>').join('')+'</div><p class="fine">Each group has about the same number of projects. Purple shows the average estimate. Orange shows the observed funding rate.</p>';
 }
 const comparisonMetrics=[
   ['Backers to fund','needed'],['Expected backers','backers'],['Conversion needed','requiredConversion',percent],
@@ -618,6 +636,7 @@ function creator() {
     const decision=state.published?.revision===state.revision?state.published:null;
     return header('Submission status',escapeHTML(p.title||'Current proposal'))+panel(state.status,
       note(decision?decision.message:'The employee can open this case in Campaign review.')+
+      (decision?.decision==='Hold for evidence'?'<label for="hold-proof">Your response to the reviewer</label><textarea id="hold-proof" maxlength="2000" rows="3"></textarea>'+actions('send-proof','Send evidence for review','class="primary"'):'')+
       (canEnroll()?compareCards([decision.option],decision.proposal||p)+(state.enrolled?actions('enter','Open enrolled workspace'):actions('enroll','Accept invitation and enroll'))+actions('decline','Decline support'):''))+(p.goal?preflight(p):'');
   }
   return proposalJourney();
@@ -630,7 +649,7 @@ function analytics() {
     '<div class="review-grid">'+panel('Historical reveal','<label for="history-filter">Find a campaign or category</label><input id="history-filter" value="'+escapeHTML(filter)+'"><label for="historical-case">Case</label><select id="historical-case">'+cases.map((c,i)=>'<option value="'+i+'" '+(i===selected?'selected':'')+'>'+escapeHTML(c.title)+'</option>').join('')+'</select>'+
       (h?'<p>'+tag(h.category)+' '+tag(h.launch)+'</p><div class="reveal-kpis"><div><span>Funding goal</span><strong>'+money(h.goal)+'</strong></div><div><span>Model forecast</span><strong>'+percent(h.probability)+'</strong></div></div>'+
       (revealed?'<p class="outcome">'+tag(h.funded?'Actually funded':'Actually fell short','lime')+' '+('The forecast gave this campaign a '+percent(h.probability)+' chance of funding. '+(h.probability>=.5?'It leaned toward reaching the goal. ':'It leaned toward falling short. ')+(h.funded?'Backers ultimately funded it.':'It ultimately fell short.'))+'</p>':actions('reveal','Reveal actual outcome','class="primary"')):note('No matching cases in the demo set.')))+
-      panel('Current forecast',note(modelEvidence())+note('The latest ranking score is '+recentModel.metrics.test.auc.toFixed(3)+' on a scale where 0.5 is chance and 1 is perfect. The probabilities understate success in this test group.'))+'</div>'+
+      panel('Latest out-of-time test · '+recentModel.metrics.test.n+' campaigns','<div class="metric-tiles"><div><small>Ranking · ROC AUC</small><strong>'+recentModel.metrics.test.auc.toFixed(3)+'</strong></div><div><small>Correct at 50% cutoff</small><strong>'+percent(recentModel.metrics.test.accuracy_at_50)+'</strong></div><div><small>All-success reference</small><strong>'+percent(recentModel.metrics.test.funded/recentModel.metrics.test.n)+'</strong></div><div><small>Probability error · Brier</small><strong>'+recentModel.metrics.test.brier.toFixed(3)+'</strong></div><div><small>Fixed-rate reference</small><strong>'+recentModel.metrics.test.constant_base_rate_brier.toFixed(3)+'</strong></div></div>'+note('ROC AUC measures ranking, not accuracy. The 50% cutoff test was less accurate than simply predicting every campaign would fund. Lower Brier error means closer probability estimates. The fixed reference uses the earlier calibration period. These probabilities are not dependable enough to approve or reject a proposal.')+calibrationChart()+note(modelEvidence()))+'</div>'+
       panel('Evaluation timeline','<div class="table-wrap"><table><tr><th>Use</th><th>Launch dates</th><th>Campaigns</th><th>Actually funded</th></tr>'+Object.entries(recentModel.metrics).map(([k,m])=>'<tr><th>'+({train:'Learn patterns',calibration:'Adjust probabilities',selection:'Later validation',test:'Final test'})[k]+'</th><td>'+m.start+' – '+m.end+'</td><td>'+m.n.toLocaleString()+'</td><td>'+percent(m.funded/m.n)+'</td></tr>').join('')+'</table></div>'+note('One row per project. Only resolved US-dollar US projects with a duration of 1–60 days enter the evaluation. Pledged amounts and final backer counts are excluded from prediction.'));
 }
 function audit() {
@@ -681,7 +700,7 @@ document.addEventListener('change',async (event)=>{
   if(role==='employee'&&el.id==='case-select'&&el.value!==''){
     const proposal=templates[Number(el.value)]; const text=sampleText(proposal);
     if(runProgress!==null){toast('Finish the current review first.');return;}
-    updateProposal(text,parseProposal(text),'Synthetic case · '+proposal.title);state.published=null;state.chosen=null;save();currentTab='Analysis';render();
+    updateProposal(text,{...parseProposal(text),values:{...proposal}},'Synthetic case · '+proposal.title);state.published=null;state.chosen=null;save();currentTab='Analysis';render();
   }
   if(el.id==='historical-case'){selected=Number(el.value);revealed=false;render();}
   if(el.id==='history-filter'){filter=el.value;selected=0;revealed=false;render();}
@@ -779,7 +798,7 @@ document.addEventListener('click',async (event)=>{
     const reason=q('#blocked-reason').value.trim();if(!reason){toast('Record why this option is unavailable.');return;}
     const plan=state.published;log('Scenario unavailable',{name:plan.option.name,reason});
     if(plan.backup){plan.option=plan.backup;plan.backup=null;plan.message='Fallback activated. Verify its assumptions before submitting a revision.';log('Fallback activated',{option:plan.option});}
-    else{state.status='Held for employee follow-up';state.onHold=true;log('Options exhausted · returned to employee review',{reason});role=null;}
+    else{state.status='Held for employee follow-up';state.onHold=true;log('Options exhausted · returned to employee review',{reason});page='proposal';}
     render();return;
   }
   if(runProgress!==null||working){toast('Let the current operation finish.');return;}
@@ -834,6 +853,19 @@ document.addEventListener('click',async (event)=>{
     state.enrolled=false;state.published={decisionId:crypto.randomUUID(),backup:decision==='Request changes'&&backup!==''?state.options[Number(backup)]:null,revision:state.revision,decision,message:q('#decision-note').value,option:state.options[decision==='Request changes'?draft.index:0],options:state.options,proposal:state.proposal};
     state.status=decision==='Request changes'?'Changes requested':decision==='Accept'?'Accepted':decision==='Reject'?'Rejected':'Held for employee follow-up';
     draft.editing=false;log('Employee decision shared',state.published);render();toast('Creator can now see the decision');return;
+  }
+  if(a==='send-proof'&&role==='creator'){
+    const proof=q('#hold-proof').value.trim();
+    if(!proof){toast('Add the evidence the reviewer requested.');return;}
+    working=true;
+    try{
+      await writes;
+      const event={time:new Date().toISOString(),details:{proof,decisionId:state.published.decisionId}};
+      await call('/api/workspace',JSON.stringify({role,action:'Evidence supplied',state:{caseId:state.caseId},event}),'application/json');
+      await enterSession(await (await fetch('/api/session')).json());
+      toast('Evidence received for review.');
+    }catch(error){toast(error.message);}finally{working=false;}
+    return;
   }
   if(a==='apply-plan'){
     const option=state.published?.option;

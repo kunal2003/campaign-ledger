@@ -11,7 +11,7 @@ Double-click **Launch.command** on your Mac. Leave its Terminal window open whil
 5. Sign out, then choose **Creator**. Accept the creator invitation to open the support workspace. Report an obstacle to activate the fallback. If that also fails, the case returns to employee follow-up. Alternatively authorize the revised figures and submit proof, then rerun the employee review.
 6. Use **Activity log** to trace decisions and **Historical data** to reveal real outcomes.
 
-PDFKit reads selectable text on macOS. Scanned PDFs require an OCR pass before upload. The file is read in a temporary location on your Mac. The local server holds the current demo campaign and activity in memory while running. Both roles use that same demo campaign. The local demo opens either role directly. Sessions expire after 30 minutes.
+PDFKit reads selectable text on macOS. Scanned PDFs require an OCR pass before upload. The file is read in a temporary location on your Mac. The local server saves submitted campaigns and review activity locally in runtime-workspace.json after each change. Both roles use that same demo campaign. The local demo opens either role directly. Sessions expire after 30 minutes.
 
 The prepared demo uses field labels and numeric scenario rules. If Ollama is already serving the installed `qwen3.5:4b` model on port 11434, the app can ask it to interpret less structured proposals or employee requests. Quoted evidence and numeric bounds are checked before results are shown. For the prepared example you can leave Ollama off.
 
