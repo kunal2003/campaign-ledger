@@ -49,7 +49,7 @@ def creator_view():
     result['log'] = [event for event in WORKSPACE.get('log', [])
                      if event.get('caseId') == WORKSPACE.get('caseId')
                      and (event.get('actor') == 'Campaign owner'
-                          or event.get('action') == 'Employee decision shared')]
+                          or event.get('action') in ('Employee decision shared','Campaign launch confirmed','Campaign progress recorded','Employee guidance') and (event.get('action') == 'Employee decision shared' or WORKSPACE.get('enrolled')))]
     return result
 
 
@@ -71,6 +71,9 @@ def save_creator(payload):
                          enrolled=False, onHold=False, chosen=None)
     elif proposed.get('caseId') != WORKSPACE.get('caseId'):
         raise ValueError('This proposal changed. Sign in again to load the current case.')
+    elif action == 'Creator requested intelligence':
+        if WORKSPACE.get('published'):
+            raise ValueError('Review your existing decision.')
     elif action == 'Evidence supplied':
         decision = WORKSPACE.get('published') or {}
         details = payload['event']['details']
@@ -103,8 +106,11 @@ def save_creator(payload):
             raise ValueError('This invitation is no longer available.')
         if action == 'Creator enrolled':
             WORKSPACE['enrolled'] = True
+            if decision.get('supportRequired'):
+                WORKSPACE['status'] = 'Accepted'
         elif action == 'Creator declined support':
-            WORKSPACE.update(onHold=True, enrolled=False, status='Support declined · employee follow-up')
+            optional = decision['decision'] == 'Accept' and not decision.get('supportRequired')
+            WORKSPACE.update(onHold=not optional, enrolled=False, status='Accepted' if optional else 'Support declined · employee follow-up')
         elif not WORKSPACE.get('enrolled') or decision['decision'] != 'Request changes':
             raise ValueError('The current case has no active change request.')
         elif action == 'Fallback activated' and decision.get('backup'):
@@ -150,13 +156,13 @@ class Handler(SimpleHTTPRequestHandler):
             if self.session()[1] != 'employee':
                 return self.send_json({'error': 'Employee sign-in required.'}, 403)
             return self.send_json(json.loads((ROOT / 'history.json').read_text()))
-        if self.path not in ('/', '/index.html', '/app.js', '/engine.js', '/style.css',
+        if self.path not in ('/', '/index.html', '/app.js', '/engine.js', '/style.css', '/live-reference.js', '/intelligence.js',
                              '/relay-one-proposal.pdf', '/analysis.R'):
             return self.send_json({'error': 'Page unavailable.'}, 404)
         return super().do_GET()
 
     def do_HEAD(self):
-        if self.path not in ('/', '/index.html', '/app.js', '/engine.js', '/style.css',
+        if self.path not in ('/', '/index.html', '/app.js', '/engine.js', '/style.css', '/live-reference.js', '/intelligence.js',
                              '/relay-one-proposal.pdf', '/analysis.R'):
             return self.send_error(404)
         return super().do_HEAD()
@@ -206,6 +212,32 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'error': str(error)}, 400)
         if role not in ('creator', 'employee'):
             return self.send_json({'error': 'Sign in to continue.'}, 401)
+        if self.path == '/api/intelligence':
+            try:
+                data = json.loads(raw)
+                with LOCK:
+                    case_id = data['id']
+                    primary = case_id == WORKSPACE.get('caseId')
+                    record = WORKSPACE if primary else WORKSPACE.get('archive', {}).get(case_id)
+                    creator = role == 'creator'
+                    kinds = ('Creator alternative','Creator accepted guidance','Creator declined guidance') if creator else ('Employee guidance',)
+                    if not record or creator and (not primary or not record.get('enrolled')):
+                        return self.send_json({'error':'This workspace is unavailable.'}, 403)
+                    message = data['message'].strip()
+                    if data['kind'] not in kinds or not 0 < len(message) <= 1200:
+                        raise ValueError('Choose a response and include your reason.')
+                    event = dict(caseId=case_id, revision=record['revision'], actor='Campaign owner' if creator else 'Proposal reviewer',
+                                 time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), action=data['kind'], details={'message':message})
+                    log = WORKSPACE.setdefault('log', [])
+                    log.insert(0,event)
+                    try:
+                        persist_workspace()
+                    except OSError:
+                        log.pop(0)
+                        return self.send_json({'error':'System failure saving guidance.'},503)
+                    return self.send_json({'event':event})
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self.send_json({'error':'Invalid guidance.'},400)
         if self.path == '/api/funding-model':
             try:
                 inputs = json.loads(raw)

@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const dir=require('node:path').join(__dirname,'../'), events={},els={},el=k=>els[k]??={value:'',focus(){},classList:{add(){},remove(){}}};
 const ctx=vm.createContext({document:{querySelector:el,addEventListener:(k,v)=>events[k]=v},crypto:require('node:crypto').webcrypto,localStorage:{getItem(){},setItem(){}},Intl,setTimeout,clearTimeout,fetch:async(path)=>({ok:true,json:async()=>path==='history.json'?ctx.data:{role:null}})});
 const run=s=>vm.runInContext(s,ctx);
-for(const f of ['engine.js','app.js'])run(fs.readFileSync(dir+f,'utf8'));
+for(const f of ['engine.js','live-reference.js','intelligence.js','app.js'])run(fs.readFileSync(dir+f,'utf8'));
 ctx.data=JSON.parse(fs.readFileSync(dir+'history.json'));
 run(`history=data;
 let mockWorkspace={};
@@ -21,7 +21,8 @@ assert.equal(run('scenario(relay,{deposit:4000}).gap'),0);
 assert.equal(run('scenario(relay,{conversion:0}).netReceipt'),0);
 assert.equal(run('review({},history).aggregate'),null);
 assert.equal(run('parseProposal("Funding goal: 2000\\nFunding goal: 5000").conflicts[0]'),'goal');
-assert.equal((el('#app').innerHTML.match(/class="launch-card"/g)||[]).length,2);
+assert.equal((el('#app').innerHTML.match(/class="launch-card"/g)||[]).length,3);
+await act('live-role');assert.equal(run('page'),'live-list');await act('switch');
 await act('creator-role');assert.equal(run('page'),'intake');
 assert(el('#app').innerHTML.includes('340,074'));
 await run('advanceProposal()');assert.equal(run('chapter'),0);
