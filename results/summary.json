@@ -1,0 +1,65 @@
+{
+  "resolved": {
+    "campaigns": 331627,
+    "funded": 133935,
+    "success_rate": 0.403872,
+    "all_ended": 375576,
+    "canceled": 38553,
+    "suspended": 1826
+  },
+  "concentration": {
+    "funded_campaigns": 133935,
+    "funded_usd": 3036573403.17,
+    "mean_funded_usd": 22671.993155,
+    "median_funded_usd": 5107,
+    "top_1pct_share": 0.380253,
+    "top_10pct_share": 0.718893,
+    "top_20pct_share": 0.827608,
+    "gini": 0.796902,
+    "million_dollar_campaigns": 273,
+    "million_dollar_share": 0.207026
+  },
+  "volume": {
+    "actual_usd": 414893483.7,
+    "model_usd": 327783728.957376,
+    "historical_usd": 297570746,
+    "recent_usd": 380533300,
+    "model_mae_by_category_pct": 27.293333,
+    "historical_mae_by_category_pct": 24.986667,
+    "recent_mae_by_category_pct": 15.333333,
+    "million_dollar_campaigns": 48,
+    "million_dollar_usd": 105105519.52,
+    "top10_share": 0.106378,
+    "actual_usd_without_million": 309787964.18,
+    "model_usd_without_million": 320901805.629356,
+    "median_if_funded_predicted": 10010.21038,
+    "median_if_funded_actual": 6441,
+    "value_model": "Log-link GLM (quasi-Poisson)"
+  },
+  "targeting": {
+    "fee": 0.05,
+    "collection_rate": 0.95,
+    "log_odds_lift": 0.2,
+    "cost_per_campaign": 150,
+    "campaigns": 27561,
+    "best_k": 2674,
+    "best_share": 0.097021,
+    "best_net_usd": 914583.497814,
+    "support_all_net_usd": -2096443.309045,
+    "same_k_highest_probability_net_usd": -350138.058408,
+    "chosen_mean_probability": 0.332529,
+    "chosen_median_if_funded": 149609.872279,
+    "chosen_mean_uplift_points": 3.903567,
+    "all_median_if_funded": 10010.21038
+  },
+  "models": {
+    "winner": "Random forest (expanded)",
+    "train_rows": 197981,
+    "validation_rows": 31241,
+    "test_rows": 27561,
+    "test_rate": 0.434237,
+    "winner_auc_gain_vs_baseline": 0.118414,
+    "winner_auc_gain_low": 0.111825,
+    "winner_auc_gain_high": 0.124248
+  }
+}

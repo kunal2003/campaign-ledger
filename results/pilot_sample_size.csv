@@ -1,0 +1,5 @@
+"baseline_rate","detectable_uplift_points","campaigns_per_arm"
+0.333,2,8837
+0.333,3,3954
+0.333,5,1442
+0.333,8,573

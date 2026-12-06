@@ -1,0 +1,4 @@
+"method","validation_total_error_pct","validation_category_mae_pct"
+"Log-linear, one smearing factor",14.8,52.2
+"Log-linear, smearing by category",33.5,57.9
+"Log-link GLM (quasi-Poisson)",-14.3,14.3
