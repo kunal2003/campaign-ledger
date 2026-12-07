@@ -63,7 +63,7 @@ def save_creator(payload):
         if WORKSPACE.get('caseId'):
             archive = WORKSPACE.setdefault('archive', {})
             archive[WORKSPACE['caseId']] = {
-                k: v for k, v in WORKSPACE.items() if k not in ('archive', 'log', 'weights')
+                k: v for k, v in WORKSPACE.items() if k not in ('archive', 'log', 'weights', '_version')
             }
         allowed = ('caseId', 'revision', 'proposal', 'text', 'evidence', 'source', 'conflicts')
         WORKSPACE.update({key: proposed[key] for key in allowed})
@@ -137,6 +137,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def session_data(self, role):
+        if role == 'employee':
+            state = {key: value for key, value in WORKSPACE.items() if key != '_version'}
+        else:
+            state = creator_view() if role == 'creator' else {}
+        return {'role': role, 'state': state, 'version': WORKSPACE.get('_version', 0) if role else None}
+
+    def current_version_matches(self):
+        return self.headers.get('If-Match') == f'"{WORKSPACE.get("_version", 0)}"'
+
+    def stale_workspace(self):
+        return self.send_json({'error': 'This workspace has changed. Load the latest saved version.',
+                               'code': 'workspace_changed'}, 409)
+
     def session(self):
         try:
             cookie = SimpleCookie(self.headers.get('Cookie', '')).get('campaign_session')
@@ -150,8 +164,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == '/api/session':
             with LOCK:
                 role = self.session()[1]
-                return self.send_json({'role': role, 'state': WORKSPACE if role == 'employee'
-                                       else creator_view() if role == 'creator' else {}})
+                return self.send_json(self.session_data(role))
         if self.path == '/history.json':
             if self.session()[1] != 'employee':
                 return self.send_json({'error': 'Employee sign-in required.'}, 403)
@@ -190,24 +203,29 @@ class Handler(SimpleHTTPRequestHandler):
                             raise ValueError('Choose a workspace.')
                         token = secrets.token_urlsafe(32)
                         SESSIONS[token] = (requested, time.monotonic() + SESSION_TTL)
-                        return self.send_json({'role': requested, 'state': WORKSPACE if requested == 'employee' else creator_view()},
+                        return self.send_json(self.session_data(requested),
                                               cookie=f'campaign_session={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict')
                     if data.get('role') != role:
                         return self.send_json({'error': 'Your session changed. Sign in again.'}, 403)
                     if role not in ('employee', 'creator'):
                         return self.send_json({'error': 'Sign in again to continue.'}, 401)
+                    if not self.current_version_matches():
+                        return self.stale_workspace()
                     previous = json.loads(json.dumps(WORKSPACE))
-                    if role == 'employee':
-                        WORKSPACE.update(data['state'])
-                    else:
-                        save_creator(data)
                     try:
+                        if role == 'employee':
+                            WORKSPACE.update(data['state'])
+                        else:
+                            save_creator(data)
+                        WORKSPACE['_version'] = previous.get('_version', 0) + 1
                         persist_workspace()
-                    except OSError:
+                    except Exception:
                         WORKSPACE.clear()
                         WORKSPACE.update(previous)
-                        return self.send_json({'error': 'Could not save this workspace. Check the folder permissions and try again.'}, 503)
-                    return self.send_json({})
+                        raise
+                    return self.send_json({'version': WORKSPACE['_version']})
+            except OSError:
+                return self.send_json({'error': 'Could not save this workspace. Check the folder permissions and try again.'}, 503)
             except (KeyError, ValueError, TypeError, AttributeError) as error:
                 return self.send_json({'error': str(error)}, 400)
         if role not in ('creator', 'employee'):
@@ -216,6 +234,8 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 data = json.loads(raw)
                 with LOCK:
+                    if not self.current_version_matches():
+                        return self.stale_workspace()
                     case_id = data['id']
                     primary = case_id == WORKSPACE.get('caseId')
                     record = WORKSPACE if primary else WORKSPACE.get('archive', {}).get(case_id)
@@ -226,16 +246,30 @@ class Handler(SimpleHTTPRequestHandler):
                     message = data['message'].strip()
                     if data['kind'] not in kinds or not 0 < len(message) <= 1200:
                         raise ValueError('Choose a response and include your reason.')
-                    event = dict(caseId=case_id, revision=record['revision'], actor='Campaign owner' if creator else 'Proposal reviewer',
-                                 time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), action=data['kind'], details={'message':message})
+                    reply_to = data.get('replyTo')
+                    details = {'message': message}
+                    if reply_to:
+                        guidance = next((item for item in WORKSPACE.get('log', [])
+                                         if item.get('id') == reply_to and item.get('caseId') == case_id
+                                         and item.get('action') == 'Employee guidance'), None)
+                        if not creator or not guidance:
+                            return self.send_json({'error': 'Choose guidance from this campaign.'}, 400)
+                        details['replyTo'] = reply_to
+                    elif creator and data['kind'] != 'Creator alternative':
+                        return self.send_json({'error': 'Choose the recommendation you are responding to.'}, 400)
+                    event = dict(id=str(uuid.uuid4()), caseId=case_id, revision=record['revision'], actor='Campaign owner' if creator else 'Proposal reviewer',
+                                 time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), action=data['kind'], details=details)
                     log = WORKSPACE.setdefault('log', [])
+                    version = WORKSPACE.get('_version', 0)
                     log.insert(0,event)
+                    WORKSPACE['_version'] = version + 1
                     try:
                         persist_workspace()
                     except OSError:
                         log.pop(0)
+                        WORKSPACE['_version'] = version
                         return self.send_json({'error':'System failure saving guidance.'},503)
-                    return self.send_json({'event':event})
+                    return self.send_json({'event':event, 'version': WORKSPACE['_version']})
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.send_json({'error':'Invalid guidance.'},400)
         if self.path == '/api/funding-model':

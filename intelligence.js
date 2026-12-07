@@ -12,6 +12,53 @@ function trajectory(p,points,sample=false){
   const plot='<svg viewBox="0 0 500 175" role="img" aria-label="Funding history and projection through day '+p.duration+'"><path d="M10 '+y(p.goal)+' H490" stroke="#d6ae75" stroke-dasharray="2 5"/><polygon points="10,160 '+line+' '+x(last.day)+',160" fill="#7bd1aa" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#95e2bc" stroke-width="3"/><line x1="'+x(last.day)+'" y1="'+y(last.pledged)+'" x2="490" y2="'+y(end)+'" stroke="#95e2bc" stroke-width="2" stroke-dasharray="7 5"/><circle cx="'+x(last.day)+'" cy="'+y(last.pledged)+'" r="5" fill="#ffda9b"/></svg>';
   return allocationDesk(p,end,last.day,sample||page==='replay',last)+'<section class="trajectory"><div><small>'+ (sample?'SIMULATED CAMPAIGN':'FUNDING OUTLOOK')+' · DAY '+last.day+'</small><h2>'+escapeHTML(p.title)+'</h2><strong>'+money(last.pledged)+'</strong><p>pledged of '+money(p.goal)+' · '+percent(last.pledged/p.goal)+'</p>'+(sample?actions('replay-live','Explore campaign ↗','class="chart-link"'):'')+'</div><figure><figcaption>Funding trajectory <span>Goal '+money(p.goal)+'</span></figcaption>'+plot+'<footer><span>Day 0</span><span>Day '+p.duration+'</span></footer><p>Solid: observed &nbsp; · &nbsp; Dashed: projected '+money(end)+'</p></figure></section>';
 }
+function checkpointBrief(p, points, employee) {
+  const now = points.at(-1);
+  if (!now || !(p.goal > 0 && p.duration >= now.day)) return '';
+  const prior = points.at(-2) || {day: 0, pledged: 0};
+  const daysLeft = p.duration - now.day;
+  const gap = Math.max(0, p.goal - now.pledged);
+  const pace = (now.pledged - prior.pledged) / (now.day - prior.day);
+  const signals = now.signals || {};
+  const known = Number.isFinite;
+  const margin = [p.price, p.cost, p.fee].every(known)
+    ? p.price * (1 - p.fee / 100) - p.cost : null;
+  const cpa = known(signals.spend) && signals.acquired > 0
+    ? signals.spend / signals.acquired : null;
+  const required = daysLeft ? gap / daysLeft : null;
+  let headline, advice;
+  if (!daysLeft) {
+    headline = gap ? 'The campaign closed below goal.' : 'The campaign reached its goal.';
+    advice = gap ? 'Review the final shortfall and record what changed before planning a relaunch.' : 'Reconcile collected funds and confirm fulfillment commitments.';
+  } else if (known(p.capacity) && now.backers >= p.capacity) {
+    headline = 'Delivery capacity comes first.';
+    advice = 'Confirm additional capacity before asking for more orders.';
+  } else if (known(cpa) && known(margin) && cpa > margin) {
+    headline = 'Paid ads are buying pledges at a loss.';
+    advice = 'Each tagged backer cost '+money(cpa)+' to acquire. Each reward contributes '+money(margin)+' before advertising if funded. Hold additional spend until acquisition cost falls or contribution improves.';
+  } else if (required > pace) {
+    headline = 'The campaign needs a faster funding pace.';
+    advice = 'Closing the gap requires '+money(required)+'/day. The latest interval delivered '+money(pace)+'/day. Compare a limited outreach trial against continuing at that pace.';
+  } else {
+    headline = gap ? 'Recent pledges are keeping pace.' : 'Funding has crossed the goal.';
+    advice = 'Confirm reward capacity and contribution before expanding promotion.';
+  }
+  const basis = 'Day '+now.day+' · '+headline+' '+advice;
+  const next = page==='replay' || !daysLeft ? '' : '<button type="button" class="brief-draft" data-brief="'+escapeHTML(basis)+'">'+(employee?'Draft guidance':'Discuss this finding')+' ↗</button>';
+  const stat = (label,value) => '<div><small>'+label+'</small><strong>'+value+'</strong></div>';
+  return '<section class="checkpoint-brief"><header><span>Campaign decision</span><span>'+ (page==='replay'?'Synthetic replay':'Recorded checkpoint')+' / Day '+now.day+'</span></header><h2>'+headline+'</h2><p>'+escapeHTML(advice)+'</p><div class="brief-stats">'+stat('Still needed',money(gap))+stat('Latest daily pace',money(pace))+stat('Days left',daysLeft)+'</div><details><summary>Inspect the evidence</summary><p>From day '+prior.day+' to day '+now.day+', pledges moved from '+money(prior.pledged)+' to '+money(now.pledged)+'. Tagged acquisition cost divides reported spend by attributed backers. Reward contribution deducts fees and variable cost from the average pledge.</p><p>Checkpoint source: '+escapeHTML(now.note || 'Source unspecified')+'.</p></details>'+next+'</section>';
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-brief]');
+  if (!button || !button.dataset.brief) return;
+  const form = q('#intel-message');
+  if (!form) return;
+  const input = form.elements.message;
+  if (!input.value.trim()) input.value = button.dataset.brief;
+  if (role==='creator') form.elements.kind.value='Creator alternative';
+  input.focus();
+  form.scrollIntoView({block:'center',behavior:'smooth'});
+});
 function intelligencePanel(id, record, employee, sourceLog=state.log) {
   const p = record.proposal;
   const events = sourceLog.filter(e => e.caseId === id);
@@ -43,10 +90,18 @@ function intelligencePanel(id, record, employee, sourceLog=state.log) {
     graphic='<div class="backer-scale">'+points.map(s=>'<div><span>Day '+s.day+'</span><i><b style="width:'+Math.min(100,100*s.pledged/p.goal)+'%"></b></i><strong>'+percent(s.pledged/p.goal)+'</strong></div>').join('')+'</div>';
   }
   const receipts=events.filter(e=>['Employee guidance','Creator alternative','Creator accepted guidance','Creator declined guidance'].includes(e.action));
-  return (points.length?trajectory(p,points):'')+'<section class="plan-instrument"><small>'+ (employee?'EMPLOYEE INTELLIGENCE':'YOUR CAMPAIGN INTELLIGENCE')+'</small><h2>'+escapeHTML(p.title)+'</h2>'+note(outlook)+graphic+'<p class="plan-verdict">'+escapeHTML(finding)+'</p></section>'+
-    signalDashboard(last?.signals,p,last?.day,points.filter(point=>point.day<last?.day&&point.signals).at(-1)?.signals)+panel('Test your own outreach plan','<form id="intel-scenario" data-price="'+Number(p.price)+'" data-cost="'+Number(p.cost)+'" data-fee="'+Number(p.fee)+'" data-available="'+(Number.isFinite(p.capacity)&&last?p.capacity-last.backers:'')+'"><div class="form-row"><label>Additional people reachable<input name="reach" required type="number" min="0" step="1"></label><label>Expected response (%)<input name="rate" required type="number" min="0" max="100" step=".1"></label><label>Extra spend (USD)<input name="spend" required type="number" min="0" step=".01"></label></div><button>Evaluate my plan</button><p id="intel-result" aria-live="polite"></p></form>')+
+  const guidance = receipts.filter(e=>e.action==='Employee guidance' && e.id);
+  const target = employee || !guidance.length ? '' : '<label>Recommendation<select name="replyTo"><option value="">Independent proposal</option>'+guidance.map(e=>'<option value="'+escapeHTML(e.id)+'">'+escapeHTML(e.details.message.slice(0,95))+'</option>').join('')+'</select></label>';
+  const history = receipts.map(e=>{
+    const original = guidance.find(item=>item.id===e.details.replyTo);
+    return '<article class="advice-entry"><small>'+escapeHTML(e.action)+' · '+escapeHTML(e.time?.slice(0,10))+'</small>'+
+      (original?'<blockquote>'+escapeHTML(original.details.message)+'</blockquote>':'')+
+      '<p>'+escapeHTML(e.details.message)+'</p></article>';
+  }).join('');
+  return checkpointBrief(p,points,employee)+(points.length?trajectory(p,points):'')+'<section class="plan-instrument"><small>'+ (employee?'EMPLOYEE INTELLIGENCE':'YOUR CAMPAIGN INTELLIGENCE')+'</small><h2>'+escapeHTML(p.title)+'</h2>'+note(outlook)+graphic+'<p class="plan-verdict">'+escapeHTML(finding)+'</p></section>'+
+    signalDashboard(last?.signals,p,last?.day,points.filter(point=>point.day<last?.day&&point.signals).at(-1)?.signals)+panel('Test your own outreach plan','<form id="intel-scenario" data-price="'+(p.price??'')+'" data-cost="'+(p.cost??'')+'" data-fee="'+(p.fee??'')+'" data-available="'+(Number.isFinite(p.capacity)&&last?p.capacity-last.backers:'')+'"><div class="form-row"><label>Additional people reachable<input name="reach" required type="number" min="0" step="1"></label><label>Expected response (%)<input name="rate" required type="number" min="0" max="100" step=".1"></label><label>Extra spend (USD)<input name="spend" required type="number" min="0" step=".01"></label></div><button>Evaluate my plan</button><p id="intel-result" aria-live="polite"></p></form>')+
     panel('Ask about this campaign', '<label for="intel-question">Ask about funding, evidence, next steps or platform earnings</label><input id="intel-question" maxlength="250"><button type="button" id="intel-answer">Ask</button><p id="intel-reply" aria-live="polite"></p><details><summary>See calculations and sources</summary>'+note(evidence)+note(platform)+'</details>')+
-    (page==='replay'?'' : panel(employee?'Send guidance to the creator':'Respond to your reviewer','<form id="intel-message"><label>Response<select name="kind">'+(employee?'<option>Employee guidance</option>':['Creator alternative','Creator accepted guidance','Creator declined guidance'].map(x=>'<option>'+x+'</option>').join(''))+'</select></label><label>Your reason or proposed next step<textarea name="message" required maxlength="1200"></textarea></label><button>Share with '+(employee?'creator':'employee')+'</button></form>'+receipts.map(e=>note(e.action+' · '+e.details.message)).join('')))+
+    (page==='replay'?'' : panel(employee?'Send guidance to the creator':'Respond to your reviewer','<form id="intel-message">'+target+'<label>Response<select name="kind">'+(employee?'<option>Employee guidance</option>':(guidance.length?['Creator alternative','Creator accepted guidance','Creator declined guidance']:['Creator alternative']).map(x=>'<option>'+x+'</option>').join(''))+'</select></label><label>Your reason or proposed next step<textarea name="message" required maxlength="1200"></textarea></label><button>Share with '+(employee?'creator':'employee')+'</button></form>'+history))+
     '<template id="intel-facts">'+escapeHTML(JSON.stringify({outlook,evidence,finding,platform}))+'</template>';
 }
 document.addEventListener('click', event=>{
@@ -60,6 +115,10 @@ document.addEventListener('submit',async event=>{
   if(event.target.id==='intel-scenario'){
     event.preventDefault();
     const form=event.target, inputs=form.elements, assumptions=form.dataset;
+    if ([assumptions.price, assumptions.cost, assumptions.fee].some(value=>value==='' || !Number.isFinite(Number(value)))) {
+      q('#intel-result').textContent='Confirm average pledge, reward cost and fees before estimating contribution.';
+      return;
+    }
     const orders=Math.floor(inputs.reach.valueAsNumber*inputs.rate.valueAsNumber/100);
     const pledges=orders*Number(assumptions.price);
     const surplus=pledges*(1-Number(assumptions.fee)/100)-orders*Number(assumptions.cost)-inputs.spend.valueAsNumber;
@@ -80,7 +139,14 @@ document.addEventListener('submit',async event=>{
   working=true;
   try{
     await writes;
-    const payload={id,kind:form.elements.kind.value,message};
+    const replyTo=form.elements.replyTo?.value || null;
+    const kind=form.elements.kind.value;
+    if(role==='creator' && kind!=='Creator alternative' && !replyTo){
+      toast('Choose the recommendation you are responding to.');
+      form.elements.replyTo?.focus();
+      return;
+    }
+    const payload={id,kind,message,replyTo};
     const result=await call('/api/intelligence',JSON.stringify(payload),'application/json');
     state.log.unshift(result.event);
     render();
@@ -88,12 +154,25 @@ document.addEventListener('submit',async event=>{
   finally{working=false;}
 });
 
-let replayStep=0;
+function campaignLibrary(){
+  const descriptions=['A hardware launch with a deposit gap and costly ads.','A tabletop game with accelerating preorders.','An art print run approaching its production limit.'];
+  const demos=templates.slice(0,3).map((item,i)=>actions('replay-live','<small>'+escapeHTML(item.category)+' / Simulated</small><strong>'+escapeHTML(item.title)+'</strong><p>'+descriptions[i]+'</p><b>Open replay ↗</b>','class="case-tile" data-example="'+i+'"')).join('');
+  return panel('Campaign replays','<div class="case-shelf">'+demos+'</div>')+
+    panel('Historical campaign','<details class="metric-file"><summary>Pebble Time <small>Completed Kickstarter campaign · Technology</small></summary><section><h4>Published outcome</h4><dl><div><dt>Funding goal</dt><dd>$500,000</dd></div><div><dt>Final pledges</dt><dd>$20,338,986</dd></div><div><dt>Backers</dt><dd>78,471</dd></div><div><dt>Average pledge</dt><dd>$259.19</dd></div></dl><p>Average pledge divides final pledges by backers. Private fulfillment costs and ad spend are unknown.</p><a href="https://www.kickstarter.com/projects/getpebble/pebble-time-awesome-smartwatch-no-compromises/" target="_blank" rel="noopener noreferrer">View Kickstarter’s campaign record ↗</a></section></details>');
+}
+let replayStep=0, replayIndex=0;
 function replayCampaign(){
-  const days=[{day:7,pledged:10200,backers:102,signals:{...sampleSignals,impressions:7000,clicks:105,spend:84}},{day:10,pledged:12000,backers:120,signals:sampleSignals},{day:17,pledged:18400,backers:184,signals:{...sampleSignals,orders:10,dollars:1000,questions:2,latency:95,attributed:400,acquired:4,middleOrders:2}},{day:30,pledged:28400,backers:284,signals:{...sampleSignals,orders:8,dollars:800,questions:0,latency:74,attributed:300,acquired:3,middleOrders:1}}];
+  const relayDays=[{day:7,pledged:10200,backers:102,signals:{...sampleSignals,impressions:7000,clicks:105,spend:84}},{day:10,pledged:12000,backers:120,signals:sampleSignals},{day:17,pledged:18400,backers:184,signals:{...sampleSignals,orders:10,dollars:1000,questions:2,latency:95,attributed:400,acquired:4,middleOrders:2}},{day:30,pledged:28400,backers:284,signals:{...sampleSignals,orders:8,dollars:800,questions:0,latency:74,attributed:300,acquired:3,middleOrders:1}}];
+  const proposal=templates[replayIndex];
+  const stages=[
+    null,
+    [[7,80],[10,125],[17,310],[30,520]],
+    [[7,32],[10,55],[17,220],[30,220]]
+  ];
+  const days=replayIndex===0?relayDays:stages[replayIndex].map(([day,backers])=>({day,backers,pledged:backers*proposal.price}));
   const events=days.slice(0,replayStep+2).reverse().map(details=>({caseId:'replay',action:'Campaign progress recorded',details:{...details,note:'Synthetic classroom checkpoint'}}));
-  return header('Campaign replay','Synthetic observations · Relay One',actions('nav','Campaign board','data-page="board"'))+
-    intelligencePanel('replay',{proposal:relay},true,events)+(replayStep<2?actions('replay-next','Reveal day '+days[replayStep+2].day,'class="journey-cta"'):note('Campaign closed below its goal. Modeled platform funding fee: $0.'));
+  return header(proposal.title,'Campaign replay · synthetic observations',actions('nav','Back to Live campaigns','class="secondary" data-page="live-list"'))+
+    intelligencePanel('replay',{proposal},true,events)+(replayStep<2?actions('replay-next','Reveal day '+days[replayStep+2].day,'class="journey-cta"'):note(days.at(-1).pledged>=proposal.goal?'Replay complete. The campaign reached its funding goal.':'Campaign closed below its goal. Modeled platform funding fee: $0.'));
 }
 
 const signalFields = {
