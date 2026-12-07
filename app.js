@@ -47,6 +47,7 @@ const initial={
   conflicts:[],revision:1,status:'Ready for review',log:[],ran:false,options:[],published:null,chosen:null
 };
 let state={...initial,caseId:'demo-relay',log:[]};
+let savedReviewWorkspace=null;
 const defaultWeights=weights.map(row=>row[1]);
 let workspaceVersion = 0;
 let workspaceBlocked = false;
@@ -57,6 +58,7 @@ let pending=null,runProgress=null,working=false,toastTimer=null;
 state.caseId ||= 'legacy-active';
 function canEnroll(){return state.published?.revision===state.revision && ['Accept','Request changes'].includes(state.published.decision) && !state.onHold;}
 function save(action, event){
+  if(savedReviewWorkspace)return;
   let stored=state;
   if(role==='employee'&&primaryCase&&state.caseId!==primaryCase&&state.archive?.[primaryCase]){
     const {archive,log,weights,...reviewed}=state;
@@ -340,6 +342,7 @@ function roles(){
     card('live-directory','Live campaigns','Track pledges and act on funding gaps.','wave')+'</nav></div></main>';
 }
 function clearSession(){
+  savedReviewWorkspace=null;
   role=null;desk=null;state={...initial,log:[]};history=null;pending=null;resetJourney();
   render();
 }
@@ -429,6 +432,8 @@ function campaignBoard(){
   }
   return header('Campaign board',specialist.focus,actions('refresh-board','Refresh board','class="secondary"'))+
     panel('Proposal reviews',rows(false)||note('New creator submissions will appear here.'))+
+    panel('Demo proposal queue',note('Synthetic proposals for practice. Decisions stay in this session.')+
+      templates.slice(1).map((proposal,index)=>'<article class="board-row"><div><strong>'+escapeHTML(proposal.title)+'</strong><small>'+escapeHTML(proposal.category)+' · '+money(proposal.goal)+' goal</small><small class="desk-reading">'+escapeHTML(focusLine(proposal))+'</small></div>'+tag('Demo proposal')+'<div>'+caseAction('demo-review','Review proposal',String(index+1))+'</div></article>').join(''))+
     panel('Live campaigns',rows(true)||note('After an accepted campaign launches, confirm its launch on the board to start tracking pledges and backers.')+actions('nav','Explore Live campaigns →','data-page="live-list" class="secondary"'));
 }
 function liveCampaign(){
@@ -663,7 +668,7 @@ function decisionDesk(r){
   if(!state.ran||!state.options.length)return note('Run the review to prepare a decision.');
   const d=reviewDraft(r),o=state.options[d.index],changes=d.outcome==='Request changes';
   const signed=state.published?.revision===state.revision?state.published:null;
-  if(signed&&!d.editing)return panel('Decision shared',tag(signed.decision)+note(signed.message)+(signed.decision==='Request changes'?comparisonMatrix([{name:'Submitted',changes:{}},signed.option],signed.proposal||state.proposal)+note('Awaiting a creator-authorized revision. Plan: '+signed.option.name+' · Fallback: '+(signed.backup?.name||'Employee follow-up')):'')+actions('amend','Amend decision','class="secondary"')+actions('nav','Campaign board','data-page="board" class="secondary"'));
+  if(signed&&!d.editing)return panel(savedReviewWorkspace?'Practice decision saved':'Decision shared',tag(signed.decision)+note(signed.message)+(signed.decision==='Request changes'?comparisonMatrix([{name:'Submitted',changes:{}},signed.option],signed.proposal||state.proposal)+note((savedReviewWorkspace?'Practice plan: ':'Awaiting a creator-authorized revision. Plan: ')+signed.option.name+' · Fallback: '+(signed.backup?.name||'Employee follow-up')):'')+actions('amend','Amend decision','class="secondary"')+actions('nav','Campaign board','data-page="board" class="secondary"'));
   const message=d.messages[d.outcome+'/'+d.index]??draftMessage(d,r);
   return '<div class="decision-desk"><div class="decision-controls"><h2>Choose an outcome</h2>'+outcomes.map(([name,help])=>actions('set-outcome',name+'<small>'+help+'</small>','data-outcome="'+name+'" aria-pressed="'+(d.outcome===name)+'"')).join('')+
     '</div><section class="dispatch"><small>CREATOR MESSAGE · VERSION '+state.revision+'</small><h2>'+escapeHTML(d.outcome)+'</h2>'+
@@ -673,7 +678,7 @@ function decisionDesk(r){
     (d.outcome==='Accept'?'<label><input id="required-support" type="checkbox"> Require enrollment before acceptance takes effect</label>':'')+
     (changes?'<label for="backup">If the creator cannot make this change</label><select id="backup"><option value="">Return to employee for follow-up</option>'+state.options.map((opt,i)=>i===d.index?'':'<option value="'+i+'" '+(d.backup===String(i)?'selected':'')+'>'+escapeHTML(opt.name)+'</option>').join('')+'</select>':'')+
     (d.outcome==='Accept'&&recommendation(r)!=='Ready for employee review'?'<label for="override-reason">Internal reason for accepting open findings</label><input id="override-reason" value="'+escapeHTML(d.override)+'">':'')+
-    actions('publish','Share decision with creator ↗','class="journey-cta"')+'</section></div>';
+    actions('publish',savedReviewWorkspace?'Save practice decision ↗':'Share decision with creator ↗','class="journey-cta"')+'</section></div>';
 }
 function employee() {
   const r=review(state.proposal,history);const p=state.proposal;
@@ -693,8 +698,8 @@ function employee() {
     if(state.enrolled)content+=intelligencePanel(state.caseId,state,true);
   }
   return header('Campaign review','Evaluate campaign viability, funding scenarios, and evidence.',actions('run',runProgress!==null?'Review running…':'Run proposal review','class="primary" '+(runProgress!==null?'disabled':'')))+
-    '<div class="casebar"><label for="case-select">Campaign</label><select id="case-select"><option value="">'+escapeHTML(p.title||'Untitled proposal')+'</option>'+templates.map((t,i)=>'<option value="'+i+'">Load '+escapeHTML(t.title)+'</option>').join('')+'</select>'+
-    tag('Version '+state.revision)+' '+tag(state.status,'lime')+'</div><nav class="step-nav" aria-label="Review sections">'+tabs.map((t,i)=>actions('tab','<span>'+(i+1)+'</span>'+t,'class="'+(currentTab===t?'selected':'')+'" data-tab="'+t+'"')).join('')+'</nav>'+
+    (savedReviewWorkspace?'<div class="casebar">'+tag('Demo proposal')+' <strong>'+escapeHTML(p.title)+'</strong>'+actions('nav','Back to campaign board','class="secondary" data-page="board"')+'</div>':'<div class="casebar"><label for="case-select">Campaign</label><select id="case-select"><option value="">'+escapeHTML(p.title||'Untitled proposal')+'</option>'+templates.map((t,i)=>'<option value="'+i+'">Load '+escapeHTML(t.title)+'</option>').join('')+'</select>'+
+    tag('Version '+state.revision)+' '+tag(state.status,'lime')+'</div>')+'<nav class="step-nav" aria-label="Review sections">'+tabs.map((t,i)=>actions('tab','<span>'+(i+1)+'</span>'+t,'class="'+(currentTab===t?'selected':'')+'" data-tab="'+t+'"')).join('')+'</nav>'+
     (runProgress!==null?'<div class="run-status" role="status"><progress value="'+runProgress+'" max="6"></progress>'+escapeHTML(runProgress?weights[runProgress-1][0]+' checked':'Preparing proposal')+'</div>':'')+content;
 }
 function revisionInput(key,p){
@@ -741,6 +746,12 @@ function audit() {
     panel('Recorded events',events.length?'<div class="timeline">'+events.map(e=>'<details><summary><strong>'+escapeHTML(e.action)+'</strong><span>'+escapeHTML(e.actor)+' · v'+e.revision+' · '+escapeHTML(new Date(e.time).toLocaleString())+'</span></summary><pre>'+escapeHTML(JSON.stringify(e.details,null,2))+'</pre></details>').join('')+'</div>':note('Events appear when a proposal, review, or decision is recorded.'));
 }
 function render() {
+  if(savedReviewWorkspace&&['board','live-list'].includes(page)){
+    state=savedReviewWorkspace;
+    savedReviewWorkspace=null;
+    weights.forEach((row,i)=>row[1]=state.weights?.[i]??defaultWeights[i]);
+    desk=null;
+  }
   q('#app').innerHTML=!role?roles():shell(page==='log'?audit():page==='history'?analytics():page==='intake'?creator():role==='employee'?(['board','live-list'].includes(page)?campaignBoard():page==='replay'?replayCampaign():page==='live'?liveCampaign():employee()):creator());
   if(role==='creator'&&page==='support') previewRevision();
 }
@@ -852,7 +863,7 @@ document.addEventListener('click',async (event)=>{
     finally{working=false;}
     return;
   }
-  const employeeActions=['refresh-board','launch-case','open-live','open-review','restore','tab','run','weights','save-calculation','suggestion','compare','add-option','publish','reveal'];
+  const employeeActions=['demo-review','refresh-board','launch-case','open-live','open-review','restore','tab','run','weights','save-calculation','suggestion','compare','add-option','publish','reveal'];
   const creatorActions=['submit-reviewed','edit-chapter','previous-step','enter','enroll','decline','unable','apply-plan','revision','choose-plan'];
   if(!role||(employeeActions.includes(a)&&role!=='employee')||(creatorActions.includes(a)&&role!=='creator'))return;
   if(a==='demo-analysis'&&role==='creator'&&page==='intake'&&chapter===0){
@@ -885,11 +896,20 @@ document.addEventListener('click',async (event)=>{
   if(role==='employee'&&(a==='replay-live'||a==='replay-next')){
     if(a==='replay-live'){
       replayIndex=Number(b.dataset.example)||0;
-      if(![0,1,2].includes(replayIndex))replayIndex=0;
+      if(!templates[replayIndex])replayIndex=0;
       replayStep=0;
     }
     else replayStep=Math.min(replayStep+1,2);
     page='replay';render();return;
+  }
+  if(a==='demo-review'&&page==='board'){
+    const proposal=templates[Number(b.dataset.id)];
+    if(!proposal)return;
+    const text=sampleText(proposal);
+    savedReviewWorkspace=state;
+    state={...initial,caseId:'practice-'+b.dataset.id,text,proposal,source:'Synthetic demo · '+proposal.title,
+      evidence:parseProposal(text).evidence,ran:true,options:optionsFor(proposal),log:[],status:'Reviewed'};
+    page='review';pending=null;desk=null;currentTab='Analysis';render();return;
   }
   if(a==='refresh-board'){await refreshBoard(true);return;}
   if(a==='launch-case'||a==='open-live'){
@@ -973,7 +993,7 @@ document.addEventListener('click',async (event)=>{
     state.onHold=decision==='Hold for evidence';
     state.enrolled=false;state.published={reviewerKey:specialist.key,supportRequired:decision==='Accept'&&!!q('#required-support')?.checked,decisionId:crypto.randomUUID(),backup:decision==='Request changes'&&backup!==''?state.options[Number(backup)]:null,revision:state.revision,decision,message:q('#decision-note').value,option:state.options[decision==='Request changes'?draft.index:0],options:state.options,proposal:state.proposal};
     state.status=decision==='Request changes'?'Changes requested':decision==='Accept'?(state.published.supportRequired?'Awaiting required enrollment':'Accepted'):decision==='Reject'?'Rejected':'Held for employee follow-up';
-    draft.editing=false;log('Employee decision shared',state.published);render();toast('Creator can now see the decision');return;
+    draft.editing=false;log(savedReviewWorkspace?'Practice decision saved':'Employee decision shared',state.published);render();toast(savedReviewWorkspace?'Practice decision saved':'Creator can now see the decision');return;
   }
   if(a==='send-proof'&&role==='creator'){
     const proof=q('#hold-proof').value.trim();

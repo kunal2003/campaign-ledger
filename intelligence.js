@@ -155,21 +155,42 @@ document.addEventListener('submit',async event=>{
 });
 
 function campaignLibrary(){
-  const descriptions=['A hardware launch with a deposit gap and costly ads.','A tabletop game with accelerating preorders.','An art print run approaching its production limit.'];
-  const demos=templates.slice(0,3).map((item,i)=>actions('replay-live','<small>'+escapeHTML(item.category)+' / Simulated</small><strong>'+escapeHTML(item.title)+'</strong><p>'+descriptions[i]+'</p><b>Open replay ↗</b>','class="case-tile" data-example="'+i+'"')).join('');
-  return panel('Campaign replays','<div class="case-shelf">'+demos+'</div>')+
+  const demos=templates.map((item,i)=>{
+    const checkpoint=replayCheckpoints(i)[1];
+    const description=demoTrajectories[i].description;
+    return actions('replay-live','<small>'+escapeHTML(item.category)+' / Simulated</small><strong>'+escapeHTML(item.title)+'</strong><p>'+escapeHTML(description)+'</p><p>Day '+checkpoint.day+' · '+money(checkpoint.pledged)+' of '+money(item.goal)+' · '+percent(checkpoint.pledged/item.goal)+'</p><b>Open replay ↗</b>','class="case-tile" data-example="'+i+'"');
+  }).join('');
+  return panel('Simulated live campaigns','<div class="case-shelf">'+demos+'</div>')+
     panel('Historical campaign','<details class="metric-file"><summary>Pebble Time <small>Completed Kickstarter campaign · Technology</small></summary><section><h4>Published outcome</h4><dl><div><dt>Funding goal</dt><dd>$500,000</dd></div><div><dt>Final pledges</dt><dd>$20,338,986</dd></div><div><dt>Backers</dt><dd>78,471</dd></div><div><dt>Average pledge</dt><dd>$259.19</dd></div></dl><p>Average pledge divides final pledges by backers. Private fulfillment costs and ad spend are unknown.</p><a href="https://www.kickstarter.com/projects/getpebble/pebble-time-awesome-smartwatch-no-compromises/" target="_blank" rel="noopener noreferrer">View Kickstarter’s campaign record ↗</a></section></details>');
 }
 let replayStep=0, replayIndex=0;
+const demoTrajectories=[
+  {description:'Hardware launch with a deposit gap and costly ads.', backers:[102,120,184,284], visits:520, spend:100, questions:5},
+  {description:'Tabletop game gaining momentum through playtest communities.', backers:[80,125,310,520], visits:580, spend:65, questions:1},
+  {description:'Art print run nearing its production limit.', backers:[32,55,210,220], visits:310, spend:25, questions:3},
+  {description:'Birdwatching book lifted by a newsletter feature.', backers:[78,102,255,340], visits:420, spend:35, questions:1},
+  {description:'Cold brew launch losing momentum as acquisition costs rise.', backers:[72,88,105,130], visits:660, spend:290, questions:8},
+  {description:'Foldable desk lamp on pace to fund, with room for another batch.', backers:[95,155,242,355], visits:720, spend:180, questions:2},
+  {description:'Coastal documentary stalls before a partner screening.', backers:[48,61,98,325], visits:470, spend:85, questions:4},
+  {description:'Seed exchange kits reach the goal with limited stock left.', backers:[96,173,186,190], visits:580, spend:40, questions:3}
+];
+function replayCheckpoints(index){
+  const proposal=templates[index];
+  const demo=demoTrajectories[index];
+  return demo.backers.map((backers,i)=>{
+    const orders=Math.round((backers-(demo.backers[i-1]??0))/7);
+    const acquired=Math.floor(orders/3);
+    return {
+      day:[7,10,17,30][i],backers,pledged:backers*proposal.price,
+      signals:{visits:demo.visits,starts:orders*2+5,orders,dollars:orders*proposal.price,
+        spend:demo.spend,attributed:acquired*proposal.price,acquired,
+        questions:Math.max(0,demo.questions-i)}
+    };
+  });
+}
 function replayCampaign(){
-  const relayDays=[{day:7,pledged:10200,backers:102,signals:{...sampleSignals,impressions:7000,clicks:105,spend:84}},{day:10,pledged:12000,backers:120,signals:sampleSignals},{day:17,pledged:18400,backers:184,signals:{...sampleSignals,orders:10,dollars:1000,questions:2,latency:95,attributed:400,acquired:4,middleOrders:2}},{day:30,pledged:28400,backers:284,signals:{...sampleSignals,orders:8,dollars:800,questions:0,latency:74,attributed:300,acquired:3,middleOrders:1}}];
   const proposal=templates[replayIndex];
-  const stages=[
-    null,
-    [[7,80],[10,125],[17,310],[30,520]],
-    [[7,32],[10,55],[17,220],[30,220]]
-  ];
-  const days=replayIndex===0?relayDays:stages[replayIndex].map(([day,backers])=>({day,backers,pledged:backers*proposal.price}));
+  const days=replayCheckpoints(replayIndex);
   const events=days.slice(0,replayStep+2).reverse().map(details=>({caseId:'replay',action:'Campaign progress recorded',details:{...details,note:'Synthetic classroom checkpoint'}}));
   return header(proposal.title,'Campaign replay · synthetic observations',actions('nav','Back to Live campaigns','class="secondary" data-page="live-list"'))+
     intelligencePanel('replay',{proposal},true,events)+(replayStep<2?actions('replay-next','Reveal day '+days[replayStep+2].day,'class="journey-cta"'):note(days.at(-1).pledged>=proposal.goal?'Replay complete. The campaign reached its funding goal.':'Campaign closed below its goal. Modeled platform funding fee: $0.'));
