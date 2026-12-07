@@ -165,7 +165,7 @@ function campaignLibrary(){
 }
 let replayStep=0, replayIndex=0;
 const demoTrajectories=[
-  {description:'Hardware launch with a deposit gap and costly ads.', backers:[102,120,184,284], visits:520, spend:100, questions:5},
+  {description:'Hardware launch with a deposit gap and costly ads.'},
   {description:'Tabletop game gaining momentum through playtest communities.', backers:[80,125,310,520], visits:580, spend:65, questions:1},
   {description:'Art print run nearing its production limit.', backers:[32,55,210,220], visits:310, spend:25, questions:3},
   {description:'Birdwatching book lifted by a newsletter feature.', backers:[78,102,255,340], visits:420, spend:35, questions:1},
@@ -175,6 +175,9 @@ const demoTrajectories=[
   {description:'Seed exchange kits reach the goal with limited stock left.', backers:[96,173,186,190], visits:580, spend:40, questions:3}
 ];
 function replayCheckpoints(index){
+  if(index===0){
+  return [{day:7,pledged:10200,backers:102,signals:{...sampleSignals,impressions:7000,clicks:105,spend:84}},{day:10,pledged:12000,backers:120,signals:sampleSignals},{day:17,pledged:18400,backers:184,signals:{...sampleSignals,orders:10,dollars:1000,questions:2,latency:95,attributed:400,acquired:4,middleOrders:2}},{day:30,pledged:28400,backers:284,signals:{...sampleSignals,orders:8,dollars:800,questions:0,latency:74,attributed:300,acquired:3,middleOrders:1}}];
+  }
   const proposal=templates[index];
   const demo=demoTrajectories[index];
   return demo.backers.map((backers,i)=>{
