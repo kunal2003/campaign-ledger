@@ -9,7 +9,7 @@ const fields = {
   traction:['Traction evidence','text'], market:['Market evidence','text']
 };
 const relay = {
-  title:'Relay One',category:'Technology',country:'US',currency:'USD',goal:30000,price:100,cost:55,fixed:12000,
+  title:'GridSignal',category:'Technology',country:'US',currency:'USD',goal:30000,price:100,cost:55,fixed:12000,
   cash:5000,deposit:8000,leads:4000,conversion:8,capacity:450,duration:30,month:4,fee:9,
   quote:'Supplier quote R-14 specifies an $8,000 deposit before production.',
   prototype:'Two working prototypes demonstrated to 20 pilot users.',

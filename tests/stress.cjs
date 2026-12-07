@@ -50,7 +50,7 @@ assert.notEqual(run("state.log.find(x=>x.action==='Employee decision shared').de
 await act('unable');assert.equal(run('canEnroll()'),false);
 await act('switch');await run("enterSession({role:'employee',state:mockWorkspace})");
 run("updateProposal(sampleText(templates[1]),parseProposal(sampleText(templates[1])),'Synthetic');");
-assert.equal(run('state.proposal.title'),'Paper Trail');await act('restore',{id:submitted});assert.equal(run('state.proposal.title'),'Relay One');assert.equal(run('state.onHold'),true);
+assert.equal(run('state.proposal.title'),'Paper Trail');await act('restore',{id:submitted});assert.equal(run('state.proposal.title'),'GridSignal');assert.equal(run('state.onHold'),true);
 run("state.onHold=false;state.revision++;");assert.equal(run('canEnroll()'),false);
 for(let conversion=0;conversion<=100;conversion+=5)for(let cash=0;cash<=12000;cash+=1000){const s=run('scenario({...relay,cash:'+cash+',conversion:'+conversion+'})');assert.equal(s.gap,Math.max(0,8000-cash));assert.equal(s.funded,s.pledged>=30000)}
 run("state.status='Accepted';page='board';render()");await act('launch-case',{id:submitted});

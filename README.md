@@ -33,13 +33,13 @@ The current browser model uses 340,074 distinct resolved US campaigns in USD, wi
 
 Run `python ml/refresh.py legacy-cohort.csv recent-forecast/cohort.csv market/campaigns.csv` with pandas, numpy and scikit-learn to rebuild the forecast, parity fixture and evaluation. The recent cohort was assembled from [Web Robots Kickstarter snapshots](https://webrobots.io/kickstarter-datasets/). A separate early 2026 calibration set adjusts probability levels. The latest available resolved test group contains 579 launches in August–September 2026. It has unusually high observed success and incomplete archive coverage. The model underpredicts average funding in this group. See ml/recent-evaluation.json for the results by period. Private supply costs, audience conversion and campaign assistance are evaluated as assumptions in the calculator.
 
-Relay One, Paper Trail, and Sunday Prints are synthetic. Creator support opens after demo enrollment. Pricing awaits a cost model. Scenario improvements are forecasts conditional on the stated inputs. Measuring the effect of Campaign Intelligence requires a pilot. Demo personas share a browser on one Mac. Activity is exportable JSON.
+GridSignal, Paper Trail, and Sunday Prints are synthetic. Creator support opens after demo enrollment. Pricing awaits a cost model. Scenario improvements are forecasts conditional on the stated inputs. Measuring the effect of Campaign Intelligence requires a pilot. Demo personas share a browser on one Mac. Activity is exportable JSON.
 
 ## Campaign Intelligence eligibility
 
 Standard launch analysis, proposal review, revisions and funding progress are open to all demo campaigns. A U.S. campaign in USD is eligible for advisor consideration when the stated goal × 5% platform fee × 5 percentage points of assumed funding lift covers $48 in direct advisor time (48 minutes at $60/hour). The threshold is $19,200 at these assumptions. Eligibility does not approve a campaign or enroll a creator. A reviewer decision and creator consent are required. This is a marginal screen for the pilot, with no measured causal lift.
 
-In **Live campaigns**, compare **Corner Zine** ($200, standard progress) with **Relay One** ($30,000, simulated advisor workspace). The server checks the same screen when a creator requests support or enrolls, and requires active enrollment before saving advisor guidance. Ineligible authors can answer a change request, use a fallback and submit a revision through Submission status.
+In **Live campaigns**, compare **Corner Zine** ($200, standard progress) with **GridSignal** ($30,000, simulated advisor workspace). The server checks the same screen when a creator requests support or enrolls, and requires active enrollment before saving advisor guidance. Ineligible authors can answer a change request, use a fallback and submit a revision through Submission status.
 
 ## Earlier model experiments
 

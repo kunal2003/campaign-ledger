@@ -38,7 +38,7 @@ function focusLine(p){
   return Math.ceil(p.goal/p.price)+' rewards needed / '+p.capacity+' deliverable';
 }
 const initial={
-  text:sampleText(relay),proposal:relay,source:'Synthetic case · Relay One',evidence:parseProposal(sampleText(relay)).evidence,
+  text:sampleText(relay),proposal:relay,source:'Synthetic case · GridSignal',evidence:parseProposal(sampleText(relay)).evidence,
   conflicts:[],revision:1,status:'Ready for review',log:[],ran:false,options:[],published:null,chosen:null
 };
 let state={...initial,caseId:'demo-relay',log:[]};
@@ -422,7 +422,7 @@ async function refreshBoard(manual=false){
 }
 if(typeof window!=='undefined')window.setInterval(()=>{if(!document.hidden)refreshBoard();},15000);
 function campaignBoard(){
-  const records=Object.entries(allCases());
+  const records=[[state.caseId,state],...Object.entries(state.archive||{}).filter(([id])=>id!==state.caseId).reverse()];
   const rows=(live)=>records.filter(([id])=>isLive(id)===live).map(([id,r])=>{
     const last=updatesFor(id)[0];
     const info=live?(last?money(last.details.pledged)+' pledged · '+last.details.backers+' backers':'Awaiting first progress update'):r.status;
