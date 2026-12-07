@@ -1,0 +1,6 @@
+"model","validation_brier","validation_auc","test_brier","test_auc","auc_low","auc_high","brier_low","brier_high"
+"Category baseline",0.22784,0.625,0.23705,0.6205,0.6142,0.6272,0.23521,0.23873
+"Logistic (basic)",0.21705,0.6754,0.22646,0.6639,0.6584,0.6707,0.2245,0.22823
+"Random forest (basic)",0.20783,0.7107,0.21759,0.6973,0.6914,0.704,0.21554,0.21975
+"Logistic (expanded)",0.20265,0.7262,0.21067,0.7203,0.7149,0.7262,0.20875,0.21266
+"Random forest (expanded)",0.19582,0.748,0.2043,0.7389,0.7332,0.7449,0.2022,0.20631

@@ -1,5 +1,5 @@
 // Campaign checkpoints are cumulative. A later report for the same day corrects it.
-function trajectory(p,points,sample=false){
+function trajectory(p,points,sample=false,advanced=true){
   const last=points.at(-1);
   if(!last||!p.goal||!p.duration)return '';
   const prev=points.at(-2)||{day:0,pledged:0};
@@ -10,7 +10,7 @@ function trajectory(p,points,sample=false){
   const y=value=>160-value/ceiling*150;
   const line=[{day:0,pledged:0},...points].map(v=>x(v.day)+','+y(v.pledged)).join(' ');
   const plot='<svg viewBox="0 0 500 175" role="img" aria-label="Funding history and projection through day '+p.duration+'"><path d="M10 '+y(p.goal)+' H490" stroke="#d6ae75" stroke-dasharray="2 5"/><polygon points="10,160 '+line+' '+x(last.day)+',160" fill="#7bd1aa" opacity=".12"/><polyline points="'+line+'" fill="none" stroke="#95e2bc" stroke-width="3"/><line x1="'+x(last.day)+'" y1="'+y(last.pledged)+'" x2="490" y2="'+y(end)+'" stroke="#95e2bc" stroke-width="2" stroke-dasharray="7 5"/><circle cx="'+x(last.day)+'" cy="'+y(last.pledged)+'" r="5" fill="#ffda9b"/></svg>';
-  return allocationDesk(p,end,last.day,sample||page==='replay',last)+'<section class="trajectory"><div><small>'+ (sample?'SIMULATED CAMPAIGN':'FUNDING OUTLOOK')+' · DAY '+last.day+'</small><h2>'+escapeHTML(p.title)+'</h2><strong>'+money(last.pledged)+'</strong><p>pledged of '+money(p.goal)+' · '+percent(last.pledged/p.goal)+'</p>'+(sample?actions('replay-live','Explore campaign ↗','class="chart-link"'):'')+'</div><figure><figcaption>Funding trajectory <span>Goal '+money(p.goal)+'</span></figcaption>'+plot+'<footer><span>Day 0</span><span>Day '+p.duration+'</span></footer><p>Solid: observed &nbsp; · &nbsp; Dashed: projected '+money(end)+'</p></figure></section>';
+  return (advanced?allocationDesk(p,end,last.day,sample||page==='replay',last):'')+'<section class="trajectory"><div><small>'+ (sample?'SIMULATED CAMPAIGN':'FUNDING OUTLOOK')+' · DAY '+last.day+'</small><h2>'+escapeHTML(p.title)+'</h2><strong>'+money(last.pledged)+'</strong><p>pledged of '+money(p.goal)+' · '+percent(last.pledged/p.goal)+'</p>'+(sample?actions('replay-live','Explore campaign ↗','class="chart-link"'):'')+'</div><figure><figcaption>Funding trajectory <span>Goal '+money(p.goal)+'</span></figcaption>'+plot+'<footer><span>Day 0</span><span>Day '+p.duration+'</span></footer><p>Solid: observed &nbsp; · &nbsp; Dashed: projected '+money(end)+'</p></figure></section>';
 }
 function checkpointBrief(p, points, employee) {
   const now = points.at(-1);
@@ -68,6 +68,8 @@ function intelligencePanel(id, record, employee, sourceLog=state.log) {
       byDay.set(event.details.day, event.details);
   }
   const points = [...byDay.values()].sort((a,b) => a.day-b.day);
+  const advanced=page==='replay'?supportScreen(p).eligible:record.enrolled&&offersIntelligence(record);
+  if(!advanced)return supportPolicyPanel(p,employee)+(points.length?trajectory(p,points,false,false):note('Add a dated checkpoint to see funding progress.'));
   const last = points.at(-1);
   const earlier = points.at(-2) || {day:0,pledged:0};
   let outlook = 'Employee action required: enter a dated campaign checkpoint.';
@@ -172,7 +174,8 @@ const demoTrajectories=[
   {description:'Cold brew launch losing momentum as acquisition costs rise.', backers:[72,88,105,130], visits:660, spend:290, questions:8},
   {description:'Foldable desk lamp on pace to fund, with room for another batch.', backers:[95,155,242,355], visits:720, spend:180, questions:2},
   {description:'Coastal documentary stalls before a partner screening.', backers:[48,61,98,325], visits:470, spend:85, questions:4},
-  {description:'Seed exchange kits reach the goal with limited stock left.', backers:[96,173,186,190], visits:580, spend:40, questions:3}
+  {description:'Seed exchange kits reach the goal with limited stock left.', backers:[96,173,186,190], visits:580, spend:40, questions:3},
+  {description:'A $200 neighborhood zine uses standard funding progress tools.',backers:[5,11,18,23],visits:75,spend:0,questions:0}
 ];
 function replayCheckpoints(index){
   if(index===0){
@@ -244,11 +247,11 @@ function signalDashboard(s,p,day,previous){
 }
 
 function activeDiagnostics(records){
-  const candidates=records.filter(([id])=>isLive(id)).flatMap(([id,r])=>updatesFor(id).filter(e=>e.details.signals&&Object.keys(e.details.signals).length).map(e=>({p:r.proposal,e})));
+  const candidates=records.filter(([id,r])=>isLive(id)&&r.enrolled&&offersIntelligence(r)).flatMap(([id,r])=>updatesFor(id).filter(e=>e.details.signals&&Object.keys(e.details.signals).length).map(e=>({p:r.proposal,e})));
   candidates.sort((a,b)=>String(b.e.time).localeCompare(String(a.e.time)));
   const latest=candidates[0];
   if(latest)return panel(escapeHTML(latest.p.title),signalDashboard(latest.e.details.signals,latest.p,latest.e.details.day));
-  return note('Open a campaign to enter its first 24-hour analytics window.');
+  return '';
 }
 
 // Keep assumptions attached to the displayed campaign, including when a reviewer switches cases.

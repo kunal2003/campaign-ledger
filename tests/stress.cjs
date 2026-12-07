@@ -63,5 +63,20 @@ ctx.known=known;
 assert(Math.abs(run('forecast(known,null).p')-known.expected)<1e-6);
 assert.equal(run("tierMix('A | 10 | 5 | 40')"),null);
 assert.equal(run("tierMix('A | 10 | 5 | 40\\nB | 20 | 8 | 60').length"),2);
+assert.equal(run('supportScreen({...relay,goal:19200}).eligible'),true);
+assert.equal(run('supportScreen({...relay,goal:19199.99}).eligible'),false);
+assert.equal(run('supportScreen({...relay,currency:"GBP"}).eligible'),false);
+const microIndex=run('templates.findIndex(p=>p.title==="Corner Zine")');
+await act('replay-live',{example:String(microIndex)});
+assert.match(el('#app').innerHTML,/Standard campaign tools/);
+assert.match(el('#app').innerHTML,/Funding trajectory/);
+assert.doesNotMatch(el('#app').innerHTML,/Test your own outreach plan/);
+run(`role='creator';page='proposal';state={...state,proposal:templates[${microIndex}],enrolled:false,revision:1,onHold:false,
+  published:{decision:'Request changes',revision:1,message:'Update the print quote',option:{name:'Update the quote',changes:{}}}};render()`);
+assert.equal(run('supportScreen(state.proposal).incrementalFee'),.5);
+assert.equal(run('canEnroll()'),false);
+assert.match(el('#app').innerHTML,/Authorize and submit revision/);
+assert.doesNotMatch(el('#app').innerHTML,/Accept invitation/);
+await act('enroll');assert.equal(run('state.enrolled'),false);
 console.log('Workflow assertions and 273 scenario combinations passed.');
 })().catch(e=>{console.error(e);process.exitCode=1})

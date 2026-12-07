@@ -37,11 +37,6 @@ function focusLine(p){
   if(!has(p.capacity,p.goal,p.price)||p.price<=0)return 'Confirm reward capacity and price';
   return Math.ceil(p.goal/p.price)+' rewards needed / '+p.capacity+' deliverable';
 }
-const planData=[
-  ['Essentials',10,'Correct the goal, review reward margins, and get a basic audience outreach plan.'],
-  ['Launch',15,'Everything in Essentials, plus channel and conversion targets, revision feedback, and a cash timing plan.'],
-  ['Complete',20,'Everything in Launch, plus a proposed live monitoring plan for spend, pledges, and capacity.']
-];
 const initial={
   text:sampleText(relay),proposal:relay,source:'Synthetic case · Relay One',evidence:parseProposal(sampleText(relay)).evidence,
   conflicts:[],revision:1,status:'Ready for review',log:[],ran:false,options:[],published:null,chosen:null
@@ -56,7 +51,22 @@ const sessionChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('
 let role=null,page='review',history=null,historyError='',selected=0,revealed=false,filter='',currentTab='Analysis';
 let pending=null,runProgress=null,working=false,toastTimer=null;
 state.caseId ||= 'legacy-active';
-function canEnroll(){return state.published?.revision===state.revision && ['Accept','Request changes'].includes(state.published.decision) && !state.onHold;}
+function canEnroll(){return offersIntelligence(state);}
+function canRevise(){
+  return state.published?.decision==='Request changes'&&state.published.revision===state.revision&&!state.onHold&&
+    (state.enrolled||!supportScreen(state.proposal).eligible);
+}
+function supportPolicyPanel(p, employee=false){
+  const result=supportScreen(p), fmtFee=n=>'$'+n.toFixed(2);
+  const status=result.eligible?'Eligible for reviewer consideration':result.feeAtGoal===null?'Eligibility pending':'Standard campaign tools';
+  const summary=result.eligible?'An advisor invitation can follow reviewer approval and creator consent.':
+    result.feeAtGoal===null?'Confirm a valid U.S. funding goal in USD before assessing advisor eligibility.':
+    'This goal is below the pilot threshold for advisor support. Proposal review, revisions and progress tracking are available.';
+  return panel('Campaign Intelligence eligibility',tag(status,result.eligible?'lime':'')+note(summary)+
+    (employee||result.feeAtGoal!==null?'<details class="metric-file"><summary>See the cost calculation</summary>'+
+      (result.feeAtGoal===null?'':note('At the stated goal: '+fmtFee(result.feeAtGoal)+' in platform fees if funded. Under the pilot scenario: '+fmtFee(result.incrementalFee)+' in modeled incremental fees.'))+
+      note('Pilot assumptions: 5% platform fee × 5 percentage points of assumed funding lift × stated goal. Advisor time costs $48 per case, giving a '+money(result.minimumGoal)+' screening threshold. This screens marginal cost only. Actual lift has yet to be measured.')+'</details>':''));
+}
 function save(action, event){
   if(savedReviewWorkspace)return;
   let stored=state;
@@ -355,18 +365,14 @@ async function enterSession(session, landing){
   workspaceVersion=session.version ?? 0;
   workspaceBlocked=false;
   if(session.role==='creator')restoreDraft();
-  openWorkspace(session.role, landing);
-  if(role==='employee'){
+  if(session.role==='employee'){
     try{
       const response=await fetch('/api/history');
       if(!response.ok)throw Error();
-      const data=await response.json();
-      if(role==='employee'){
-        history=data;
-        render();
-      }
-    }catch{historyError='Historical data is unavailable. Sign in again to retry.';if(role==='employee')render();}
+      history=await response.json();
+    }catch{historyError='Historical data is unavailable. Sign in again to retry.';}
   }
+  openWorkspace(session.role, landing);
 }
 document.addEventListener('submit',async event=>{
   if(event.target.id==='campaign-update'){
@@ -439,9 +445,10 @@ function campaignBoard(){
 function liveCampaign(){
   const r=allCases()[liveId],updates=updatesFor(liveId);
   if(!r)return campaignBoard();
+  const advanced=r.enrolled&&offersIntelligence(r);
   return header(escapeHTML(r.proposal.title),'Live campaign · employee-reported progress',actions('nav','Back to Live campaigns','data-page="live-list" class="secondary"'))+
     intelligencePanel(liveId,r,true)+panel('Funding progress',updates.length?fundingMeter({pledged:updates[0].details.pledged},r.proposal.goal):note('Awaiting the first update.'))+
-    panel('Record an update','<form id="campaign-update"><label>Campaign day<input id="checkpoint-day" type="number" required min="1" max="'+r.proposal.duration+'" step="1"></label><label for="pledges">Total pledged so far (USD)</label><input id="pledges" required type="number" min="0" step=".01"><label for="backers">Total backers so far</label><input id="backers" required type="number" min="0" step="1"><label for="hour48">Optional verified cumulative pledges at hour 48 (USD)</label><input id="hour48" type="number" min="0" step=".01"><label for="live-note">Update or source</label><input id="live-note" maxlength="500" required>'+signalForm()+'<button class="primary">Record progress</button></form>')+
+    panel('Record an update','<form id="campaign-update"><label>Campaign day<input id="checkpoint-day" type="number" required min="1" max="'+r.proposal.duration+'" step="1"></label><label for="pledges">Total pledged so far (USD)</label><input id="pledges" required type="number" min="0" step=".01"><label for="backers">Total backers so far</label><input id="backers" required type="number" min="0" step="1"><label for="hour48">Optional verified cumulative pledges at hour 48 (USD)</label><input id="hour48" type="number" min="0" step=".01"><label for="live-note">Update or source</label><input id="live-note" maxlength="500" required>'+(advanced?signalForm():'')+'<button class="primary">Record progress</button></form>')+
     panel('Update history',updates.map(e=>'<p><strong>'+money(e.details.pledged)+' · '+e.details.backers+' backers</strong> '+escapeHTML(e.details.note)+(e.details.hour48!=null?' · At hour 48: '+percent(e.details.hour48/r.proposal.goal)+' of goal':'')+'<small>'+escapeHTML(new Date(e.time).toLocaleString())+'</small></p>').join('')||note('Recorded updates appear here with a timestamp.'));
 }
 function logForCase(id,action,details){
@@ -675,7 +682,7 @@ function decisionDesk(r){
     (changes?'<div class="dispatch-plan"><strong>'+escapeHTML(o.name)+'</strong>'+actions('tab','Compare plans','class="secondary" data-tab="Scenarios"')+'</div>':'')+
     panel('Decision evidence',note('Submitted plan · '+(unresolved(r.s).join(' · ')||'Financial checks pass under the submitted assumptions.'))+(changes?comparisonMatrix([state.options[0],...(d.index?[o]:[])],state.proposal)+note(o.why):'')+(r.missingEvidence.length?note('Evidence requested: '+r.missingEvidence.map(fieldName).join(', ')):'')+(changes?note('The creator reviews these terms and authorizes their revision. The submitted figures stay in effect until then.') :''))+
     '<label for="decision-note">What the creator will receive</label><textarea id="decision-note" rows="5" placeholder="Explain your decision and the specific finding behind it.">'+escapeHTML(message)+'</textarea>'+
-    (d.outcome==='Accept'?'<label><input id="required-support" type="checkbox"> Require enrollment before acceptance takes effect</label>':'')+
+    (d.outcome==='Accept'&&supportScreen(state.proposal).eligible?'<label><input id="required-support" type="checkbox"> Require enrollment before acceptance takes effect</label>':'')+
     (changes?'<label for="backup">If the creator cannot make this change</label><select id="backup"><option value="">Return to employee for follow-up</option>'+state.options.map((opt,i)=>i===d.index?'':'<option value="'+i+'" '+(d.backup===String(i)?'selected':'')+'>'+escapeHTML(opt.name)+'</option>').join('')+'</select>':'')+
     (d.outcome==='Accept'&&recommendation(r)!=='Ready for employee review'?'<label for="override-reason">Internal reason for accepting open findings</label><input id="override-reason" value="'+escapeHTML(d.override)+'">':'')+
     actions('publish',savedReviewWorkspace?'Save practice decision ↗':'Share decision with creator ↗','class="journey-cta"')+'</section></div>';
@@ -692,10 +699,10 @@ function employee() {
     '<section class="panel empty"><h2>Run the proposal review</h2><p class="muted">Review funding likelihood, cash, reward economics, demand, market evidence, and capacity.</p></section>';
   if(currentTab==='Scenarios') content=scenarioDesk(r);
   if(currentTab==='Recommendation'){
-    const issues=unresolved(r.s).concat(r.missingEvidence.map(fieldName));
-    const intake=state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence');
-    content=panel('Kairos Intelligence enrollment',note(intake?'The creator requested the service.':'The creator can request the service after submission.')+note(issues.length?'Recommend assisted review. Open findings: '+issues.join(' · '):'Recommend optional support. The submitted plan meets the current financial checks.')+note('The reviewer decides whether enrollment is a condition of acceptance.'))+decisionDesk(r);
-    if(state.enrolled)content+=intelligencePanel(state.caseId,state,true);
+    const eligible=supportScreen(p).eligible;
+    const intake=eligible&&state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence');
+    content=supportPolicyPanel(p,true)+(intake?note('The creator requested advisor support.'):'')+decisionDesk(r);
+    if(state.enrolled&&canEnroll())content+=intelligencePanel(state.caseId,state,true);
   }
   return header('Campaign review','Evaluate campaign viability, funding scenarios, and evidence.',actions('run',runProgress!==null?'Review running…':'Run proposal review','class="primary" '+(runProgress!==null?'disabled':'')))+
     (savedReviewWorkspace?'<div class="casebar">'+tag('Demo proposal')+' <strong>'+escapeHTML(p.title)+'</strong>'+actions('nav','Back to campaign board','class="secondary" data-page="board"')+'</div>':'<div class="casebar"><label for="case-select">Campaign</label><select id="case-select"><option value="">'+escapeHTML(p.title||'Untitled proposal')+'</option>'+templates.map((t,i)=>'<option value="'+i+'">Load '+escapeHTML(t.title)+'</option>').join('')+'</select>'+
@@ -706,26 +713,39 @@ function revisionInput(key,p){
   const kind=fields[key][1];
   return '<label>'+escapeHTML(fieldName(key))+(kind==='percent'?' (%)':'')+'<input id="new-'+key+'" type="number" min="0" step="'+(kind==='number'?'1':'.01')+'" value="'+escapeHTML(p[key]??'')+'"></label>';
 }
+function creatorRevision(p){
+  if(!canRevise())return '';
+  const decision=state.published;
+  return panel('Requested changes',note(decision.option?.name||'Reviewer revision')+
+    (decision.option?actions('apply-plan','Use the recommended figures','class="secondary"'):'')+
+    note('Send revised figures and evidence for another review.'))+
+    panel('If this option is unavailable',note('Next action · '+(decision.backup?.name||'Hold for employee follow-up'))+'<label for="blocked-reason">What prevented this change?</label><input id="blocked-reason">'+actions('unable','Record obstacle and continue','class="secondary"'))+
+    panel('Try a revision','<div class="form-row">'+revisionKeys.slice(0,3).map(key=>revisionInput(key,p)).join('')+'</div><details><summary>More proposal inputs</summary><div class="form-row">'+revisionKeys.slice(3).map(key=>revisionInput(key,p)).join('')+'</div></details><div id="rev-preview"></div><label for="proof">Proof or explanation</label><textarea id="proof" rows="2" placeholder="For example, supplier quote R-15 confirms the lower deposit."></textarea>'+'<label class="permission"><input id="permission" type="checkbox"> I authorize the figures shown above and submit them for a new employee review.</label>'+actions('revision','Authorize and submit revision','class="primary"'));
+}
 function creator() {
   const p=state.proposal;
-  if(page==='support') {
+  if(page==='support'&&state.enrolled&&canEnroll()) {
     const s=scenario(p);
-    const rec=s.capacityGap>0?20:s.gap>0||s.funded===false?15:10;
-    const tierReason=rec===20?'Expected demand exceeds stated supplier capacity.':rec===15?'The plan has a funding or cash timing gap to address.':'The basic budget and outreach tools cover the needs identified from the available inputs.';
     return header('Kairos Intelligence','Your guidance, campaign progress and decisions.')+intelligencePanel(state.caseId,state,false)+
-      (state.published?panel('Latest employee decision',tag(state.published.decision,'lime')+note(state.published.message)+note('Suggested option · '+state.published.option.name)+(state.published.option.human?tag('Human recommended · AI reviewed'):'')+
-        (state.published.decision==='Accept'?'<p class="outcome">'+tag('Onboarding unlocked','lime')+'</p>':'')+(Object.keys(state.published.option.changes).length&&state.published.decision==='Request changes'?actions('apply-plan','Use this option in a revision','class="primary"'):'')):'')+
+      (state.published?panel('Latest employee decision',tag(state.published.decision,'lime')+note(state.published.message)+(state.published.option?.name?note('Suggested option · '+state.published.option.name):'')+(state.published.option?.human?tag('Human recommended · AI reviewed'):'')+
+        (state.published.decision==='Accept'?'<p class="outcome">'+tag('Onboarding unlocked','lime')+'</p>':'')+(Object.keys(state.published.option?.changes||{}).length&&state.published.decision==='Request changes'?actions('apply-plan','Use this option in a revision','class="primary"'):'')):'')+
       (state.published?.options?.length>0?panel('Scenarios reviewed by Kickstarter',compareCards(state.published.options,state.published.proposal||state.proposal)):'')+
-      (state.published?.decision==='Request changes'&&state.published.revision===state.revision?panel('If this option is unavailable',note('Next action · '+(state.published.backup?.name||'Hold for employee follow-up'))+'<label for="blocked-reason">What prevented this change?</label><input id="blocked-reason">'+actions('unable','Record obstacle and continue','class="secondary"')):'')+
-      panel('Campaign support plan','<ol class="essentials"><li>'+escapeHTML(s.breakEven===null?'Confirm the variable costs and fees before setting the budget.':'Budget for at least '+s.breakEven+' rewards to cover listed fixed costs at the current price.')+'</li><li>'+escapeHTML(s.gap===null?'Record available project cash and the supplier’s deposit.':s.gap>0?'Obtain a revised quote or secure '+cash(s.gap)+' before payout.':'Confirm the deposit timing in writing with the supplier.')+'</li><li>'+escapeHTML(s.requiredConversion===null?'Identify one reachable audience and measure its interest before launch.':'Send a sample of your list to a prelaunch page and measure sign-ups. Recheck whether '+pct(s.requiredConversion)+' pledge conversion from your full list is plausible.')+'</li></ol>')+
-      panel('Try a revision','<div class="form-row">'+revisionKeys.slice(0,3).map(key=>revisionInput(key,p)).join('')+'</div><details><summary>More proposal inputs</summary><div class="form-row">'+revisionKeys.slice(3).map(key=>revisionInput(key,p)).join('')+'</div></details><div id="rev-preview"></div><label for="proof">Proof or explanation</label><textarea id="proof" rows="2" placeholder="For example, supplier quote R-15 confirms the lower deposit."></textarea>'+'<label class="permission"><input id="permission" type="checkbox"> I authorize the figures shown above and submit them for a new employee review.</label>'+actions('revision','Authorize and submit revision','class="primary"'));
+      panel('Campaign support plan','<ol class="essentials"><li>'+escapeHTML(s.breakEven===null?'Confirm the variable costs and fees before setting the budget.':'Budget for at least '+s.breakEven+' rewards to cover listed fixed costs at the current price.')+'</li><li>'+escapeHTML(s.gap===null?'Record available project cash and the supplier’s deposit.':s.gap>0?'Obtain a revised quote or secure '+cash(s.gap)+' before payout.':'Confirm the deposit timing in writing with the supplier.')+'</li><li>'+escapeHTML(s.requiredConversion===null?'Identify one reachable audience and measure its interest before launch.':'Send a sample of your list to a prelaunch page and measure sign-ups. Recheck whether '+pct(s.requiredConversion)+' pledge conversion from your full list is plausible.')+'</li></ol>')+creatorRevision(p);
   }
-  if(page==='proposal'){
+  if(page==='proposal'||page==='support'){
     const decision=state.published?.revision===state.revision?state.published:null;
+    const eligible=supportScreen(p).eligible;
+    const submitted=state.log.some(e=>e.caseId===state.caseId&&e.action==='Proposal submitted');
+    const requested=state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence');
+    const latest=updatesFor(state.caseId)[0]?.details;
+    const progress=isLive(state.caseId)?panel('Campaign progress',latest&&p.goal?fundingMeter(latest,p.goal)+note('Day '+latest.day+' · '+latest.backers+' backers. '+latest.note):note('Your launch is confirmed. Progress appears here when a checkpoint is recorded.')):'';
     return header('Submission status',escapeHTML(p.title||'Current proposal'))+panel(state.status,
-      note('Kairos Intelligence offers ongoing funding and delivery guidance. Your reviewer will assess whether support is optional or required for this proposal.')+(decision?.supportRequired?note('Enrollment is required before this acceptance takes effect.'):'')+(!decision&&state.log.some(e=>e.caseId===state.caseId&&e.action==='Proposal submitted')?(state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence')?note('Enrollment request sent.'):actions('request-intelligence','Request Kairos Intelligence')):'')+note(decision?decision.message:'The employee can open this case in Campaign review.')+
+      note(decision?decision.message:'The employee can open this case in Campaign review.')+
+      (eligible&&decision?.supportRequired?note('Enrollment is required before this acceptance takes effect.'):'')+
+      (eligible&&!decision&&submitted?(requested?note('Advisor request sent.'):actions('request-intelligence','Request Kairos Intelligence')):'')+
       (decision?.decision==='Hold for evidence'?'<label for="hold-proof">Your response to the reviewer</label><textarea id="hold-proof" maxlength="2000" rows="3"></textarea>'+actions('send-proof','Send evidence for review','class="primary"'):'')+
-      (canEnroll()?compareCards([decision.option],decision.proposal||p)+'<div class="support-actions">'+(state.enrolled?actions('enter','Open Kairos Intelligence ↗','class="primary"'):actions('enroll','Accept invitation &amp; enroll','class="primary"'))+actions('decline','Decline support','class="secondary"')+'</div>':''))+(p.goal?preflight(p):'');
+      (canEnroll()?'<div class="support-actions">'+(state.enrolled?actions('enter','Open Kairos Intelligence ↗','class="primary"'):actions('enroll','Accept invitation &amp; enroll','class="primary"'))+actions('decline','Decline support','class="secondary"')+'</div>':''))+
+      supportPolicyPanel(p)+progress+(!eligible?creatorRevision(p):'')+(p.goal?preflight(p):'');
   }
   return proposalJourney();
 }
@@ -733,7 +753,11 @@ function analytics() {
   if(!history) return header('Historical data',historyError||'Loading the held-out campaign records…');
   const cases=recentModel.cases.filter(c=>c.title.toLowerCase().includes(filter.toLowerCase())||c.category.toLowerCase().includes(filter.toLowerCase()));
   const h=cases[selected];
-  return header('Historical data','Real Kickstarter campaigns from a held-out historical period.')+
+  return header('Historical data','Explore the 2026 deployment evaluation and the separate 2017 research benchmark.')+
+    panel('2017 research benchmark', '<details class="metric-file"><summary>Inspect historical research and source files</summary>'+
+      '<section><h4>Expanded random forest · 0.739 ROC AUC</h4><p>The historical experiment trained on 197,981 campaigns. Its 2017 test AUC had a 95% bootstrap interval of 0.733–0.745. The deployment model below uses gradient boosting and a newer test cohort.</p></section>'+
+      '<section><h4>Funding concentration and forecast error</h4><p>The top 1% of funded campaigns accounted for 38% of funded dollars. The 2017 funded-dollar model came in 21% below actual totals. The recent-history benchmark was closer.</p></section>'+
+      '<section><h4>Research outputs</h4><p>The source includes segment rates, category errors, uncertainty intervals, pilot sizing and the data preparation and SQLite scripts.</p><a href="https://github.com/masayilenqobani/campaign-ledger/commit/2727287893dc405d4717f53369d2ad7aaadb8cd3" target="_blank" rel="noopener noreferrer">Open the research source ↗</a></section></details>')+
     '<div class="review-grid">'+panel('Historical reveal','<label for="history-filter">Find a campaign or category</label><input id="history-filter" value="'+escapeHTML(filter)+'"><label for="historical-case">Case</label><select id="historical-case">'+cases.map((c,i)=>'<option value="'+i+'" '+(i===selected?'selected':'')+'>'+escapeHTML(c.title)+'</option>').join('')+'</select>'+
       (h?'<p>'+tag(h.category)+' '+tag(h.launch)+'</p><div class="reveal-kpis"><div><span>Funding goal</span><strong>'+money(h.goal)+'</strong></div><div><span>Model forecast</span><strong>'+percent(h.probability)+'</strong></div></div>'+
       (revealed?'<p class="outcome">'+tag(h.funded?'Actually funded':'Actually fell short','lime')+' '+('The forecast gave this campaign a '+percent(h.probability)+' chance of funding. '+(h.probability>=.5?'It leaned toward reaching the goal. ':'It leaned toward falling short. ')+(h.funded?'Backers ultimately funded it.':'It ultimately fell short.'))+'</p>':actions('reveal','Reveal actual outcome','class="primary"')):note('No matching cases in the demo set.')))+
@@ -930,16 +954,24 @@ document.addEventListener('click',async (event)=>{
     }
     render();return;
   }
-  if(a==='request-intelligence'&&role==='creator'){log('Creator requested intelligence');await writes;render();return;}
+  if(a==='request-intelligence'&&role==='creator'&&supportScreen(state.proposal).eligible&&!state.published){log('Creator requested intelligence');await writes;render();return;}
+  if(a==='decline'&&!canEnroll())return;
   if(a==='decline'&&state.published?.decision==='Accept'&&!state.published.supportRequired){state.enrolled=false;state.status='Accepted';log('Creator declined support');page='proposal';render();return;}
   if(a==='decline'){role='creator';state.onHold=true;state.enrolled=false;state.status='Support declined · employee follow-up';log('Creator declined support');page='proposal';render();return;}
-  if(a==='enter'||a==='enroll'){if(!canEnroll()||(a==='enter'&&!state.enrolled))return;role='creator';page='support';state.enrolled=true;if(state.published?.supportRequired)state.status='Accepted';log(a==='enroll'?'Creator enrolled':'Workspace opened');render();return;}
+  if(a==='enter'||a==='enroll'){
+    if(!canEnroll()||(a==='enter'&&!state.enrolled))return;
+    if(a==='enter'){page='support';render();return;}
+    const was=JSON.stringify(state);state.enrolled=true;if(state.published.supportRequired)state.status='Accepted';
+    writeFailed=false;log('Creator enrolled');await writes;
+    if(writeFailed){state=JSON.parse(was);render();return;}
+    page='support';render();return;
+  }
   if(a==='suggestion'){q('#human').value=b.dataset.question;q('#human').focus();return;}
-  if(a==='unable'){
+  if(a==='unable'&&canRevise()){
     const reason=q('#blocked-reason').value.trim();if(!reason){toast('Record why this option is unavailable.');return;}
     const plan=state.published;log('Scenario unavailable',{name:plan.option.name,reason});
     if(plan.backup){plan.option=plan.backup;plan.backup=null;plan.message='Fallback activated. Verify its assumptions before submitting a revision.';log('Fallback activated',{option:plan.option});}
-    else{state.status='Held for employee follow-up';state.onHold=true;log('Options exhausted · returned to employee review',{reason});page='proposal';}
+    else{state.status='Held for employee follow-up';state.onHold=true;state.enrolled=false;log('Options exhausted · returned to employee review',{reason});page='proposal';}
     render();return;
   }
   if(runProgress!==null||working){toast('Let the current operation finish.');return;}
@@ -991,7 +1023,7 @@ document.addEventListener('click',async (event)=>{
     const backup=decision==='Request changes'?q('#backup').value:'',primary=String(draft.index);
     if(decision==='Request changes'&&backup===primary){toast('Choose a distinct fallback or hold for follow-up.');return;}
     state.onHold=decision==='Hold for evidence';
-    state.enrolled=false;state.published={reviewerKey:specialist.key,supportRequired:decision==='Accept'&&!!q('#required-support')?.checked,decisionId:crypto.randomUUID(),backup:decision==='Request changes'&&backup!==''?state.options[Number(backup)]:null,revision:state.revision,decision,message:q('#decision-note').value,option:state.options[decision==='Request changes'?draft.index:0],options:state.options,proposal:state.proposal};
+    state.enrolled=false;state.published={reviewerKey:specialist.key,supportRequired:supportScreen(state.proposal).eligible&&decision==='Accept'&&!!q('#required-support')?.checked,decisionId:crypto.randomUUID(),backup:decision==='Request changes'&&backup!==''?state.options[Number(backup)]:null,revision:state.revision,decision,message:q('#decision-note').value,option:state.options[decision==='Request changes'?draft.index:0],options:state.options,proposal:state.proposal};
     state.status=decision==='Request changes'?'Changes requested':decision==='Accept'?(state.published.supportRequired?'Awaiting required enrollment':'Accepted'):decision==='Reject'?'Rejected':'Held for employee follow-up';
     draft.editing=false;log(savedReviewWorkspace?'Practice decision saved':'Employee decision shared',state.published);render();toast(savedReviewWorkspace?'Practice decision saved':'Creator can now see the decision');return;
   }
@@ -1008,13 +1040,13 @@ document.addEventListener('click',async (event)=>{
     }catch(error){toast(error.message);}finally{working=false;}
     return;
   }
-  if(a==='apply-plan'){
+  if(a==='apply-plan'&&canRevise()){
     const option=state.published?.option;
     if(option)for(const [k,v] of Object.entries(option.changes)){const input=q('#new-'+k);if(input)input.value=v;}
     const extra=q('#new-fee')?.closest('details');if(extra)extra.open=true;previewRevision();q('#rev-preview').scrollIntoView({block:'center'});return;
   }
   if(a==='choose-plan'){state.chosen=Number(b.dataset.price);log('Creator chose support tier',{price:state.chosen});render();toast('Plan choice saved');return;}
-  if(a==='revision'){
+  if(a==='revision'&&canRevise()){
     if(!q('#permission').checked){toast('Confirm the revised figures before submitting.');return;}
     const proof=q('#proof').value.trim();
     if(!proof){toast('Enter supporting proof or an explanation first.');q('#proof').focus();return;}

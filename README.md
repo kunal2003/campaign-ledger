@@ -35,7 +35,28 @@ Run `python ml/refresh.py legacy-cohort.csv recent-forecast/cohort.csv market/ca
 
 Relay One, Paper Trail, and Sunday Prints are synthetic. Creator support opens after demo enrollment. Pricing awaits a cost model. Scenario improvements are forecasts conditional on the stated inputs. Measuring the effect of Campaign Intelligence requires a pilot. Demo personas share a browser on one Mac. Activity is exportable JSON.
 
+## Campaign Intelligence eligibility
+
+Standard launch analysis, proposal review, revisions and funding progress are open to all demo campaigns. A U.S. campaign in USD is eligible for advisor consideration when the stated goal × 5% platform fee × 5 percentage points of assumed funding lift covers $48 in direct advisor time (48 minutes at $60/hour). The threshold is $19,200 at these assumptions. Eligibility does not approve a campaign or enroll a creator. A reviewer decision and creator consent are required. This is a marginal screen for the pilot, with no measured causal lift.
+
+In **Live campaigns**, compare **Corner Zine** ($200, standard progress) with **Relay One** ($30,000, simulated advisor workspace). The server checks the same screen when a creator requests support or enrolls, and requires active enrollment before saving advisor guidance. Ineligible authors can answer a change request, use a fallback and submit a revision through Submission status.
+
 ## Earlier model experiments
+
+On Windows, run `Launch.bat` with Python 3 installed. The local guided form and prepared examples run without macOS PDFKit or Ollama.
+
+### Reproduce the historical benchmark
+
+The historical research and table outputs come from [the team research commit](https://github.com/masayilenqobani/campaign-ledger/commit/2727287893dc405d4717f53369d2ad7aaadb8cd3). The 2017 experiments and SQLite research store are separate from the app's 2026 evaluation and operational workspace. The raw Kaggle archive (`ks-projects-201801.csv`) is required and is not included. Install the R packages data.table, jsonlite, ranger, rpart and nnet.
+
+```sh
+Rscript prepare_data.R path/to/ks-projects-201801.csv data
+Rscript analysis.R data/campaigns.rds data/history_reproduced.json
+Rscript proposal_analysis.R data/campaigns.rds data/benchmark
+python sql/build_store.py path/to/ks-projects-201801.csv data/campaigns.sqlite
+```
+
+Reference output sits in `results/`. The historical targeting simulation assumes $150 per advised case and a modeled funding lift. The app's illustrative advisor eligibility screen uses $48 in direct advisor time and a separate assumed five-point lift.
 
 The Python pipeline consumes the CSV export of the validated cohort. Export with `Rscript -e 'write.csv(readRDS("campaigns.rds"),"cohort.csv",row.names=FALSE)'`. Install pandas, numpy, scikit-learn and xgboost. Run `python ml/train.py cohort.csv` and `python ml/text_evaluation.py cohort.csv`. XGBoost on macOS needs an OpenMP runtime. The model comparison, calibration bins and separate validation-only title experiment are in ml/. For optional semantic title retrieval install sentence-transformers and run `python ml/related.py cohort.csv "your title"`. First use downloads the free encoder.
 

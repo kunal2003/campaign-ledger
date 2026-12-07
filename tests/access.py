@@ -35,7 +35,7 @@ request('/api/login', {'role': 'creator'})
 request('/api/login', {'role': 'employee'}, 409)
 request('/history.json', expected=403)
 request('/api/workspace', {'role': 'employee', 'state': {}}, 403)
-case = {'caseId': str(uuid.uuid4()), 'revision': 1, 'proposal': {'title': 'Access test'},
+case = {'caseId': str(uuid.uuid4()), 'revision': 1, 'proposal': {'title': 'Access test', 'goal': 30000, 'country': 'US', 'currency': 'USD'},
         'text': 'test', 'evidence': {}, 'source': 'test', 'conflicts': [], 'published': {'decision': 'Accept'}}
 request('/api/workspace', {'role': 'creator', 'state': case, 'action': 'Proposal submitted',
                           'event': {'details': {}, 'time': ''}})
@@ -44,9 +44,21 @@ request('/api/login', {'role': 'employee'})
 state = request('/api/session')['state']
 assert state['proposal']['title'] == 'Access test' and state['published'] is None
 assert request('/history.json')['winner']
+guidance = {'id': case['caseId'], 'kind': 'Employee guidance', 'message': 'Confirm supplier terms.'}
+request('/api/intelligence', guidance, 403)
+decision = {'decision': 'Accept', 'decisionId': str(uuid.uuid4()), 'revision': 1}
+request('/api/workspace', {'role': 'employee', 'state': {'published': decision, 'enrolled': True}})
+assert not request('/api/session')['state']['enrolled']
+request('/api/logout', {})
+request('/api/login', {'role': 'creator'})
+request('/api/workspace', {'role': 'creator', 'action': 'Creator enrolled', 'state': {'caseId': case['caseId']},
+                          'event': {'details': {}, 'time': ''}})
+request('/api/logout', {})
+request('/api/login', {'role': 'employee'})
+state = request('/api/session')['state']
+assert state['enrolled']
 second = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 old_version = request('/api/login', {'role': 'employee'}, client=second)['version']
-guidance = {'id': case['caseId'], 'kind': 'Employee guidance', 'message': 'Confirm supplier terms.'}
 request('/api/intelligence', guidance)
 stale = request('/api/workspace', {'role': 'employee', 'state': state}, 409, client=second, seen=old_version)
 assert stale['code'] == 'workspace_changed'

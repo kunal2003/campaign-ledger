@@ -30,9 +30,40 @@ if WORKSPACE_FILE.exists():
     WORKSPACE = json.loads(WORKSPACE_FILE.read_text(encoding='utf-8'))
 
 
+def intelligence_eligible(record):
+    proposal = record.get('proposal') or {}
+    goal = proposal.get('goal')
+    country = proposal.get('country')
+    # Pilot economics mirror engine.js: a 5% platform fee, 5-point assumed lift and $48 direct advisor cost.
+    return (isinstance(country, str) and country.upper() == 'US' and proposal.get('currency') == 'USD'
+            and type(goal) in (int, float) and 0 < goal <= 1e9
+            and goal * 0.05 * 0.05 >= 48)
+
+
+def active_intelligence(record):
+    decision = record.get('published') or {}
+    return (intelligence_eligible(record) and record.get('enrolled') and not record.get('onHold')
+            and decision.get('revision') == record.get('revision')
+            and decision.get('decision') in ('Accept', 'Request changes'))
+
+
+def enforce_support_policy():
+    for record in [WORKSPACE, *WORKSPACE.get('archive', {}).values()]:
+        if intelligence_eligible(record):
+            continue
+        if record.get('enrolled'):
+            record['enrolled'] = False
+        decision = record.get('published') or {}
+        if decision.get('supportRequired'):
+            decision['supportRequired'] = False
+            if record.get('status') == 'Awaiting required enrollment' and decision.get('revision') == record.get('revision'):
+                record['status'] = 'Accepted'
+
+
 def refresh_workspace():
     """Reload the shared workspace from Postgres when running as serverless functions."""
     if not os.environ.get('VERCEL'):
+        enforce_support_policy()
         return
     if not DATABASE_URL:
         raise RuntimeError('Connect a Postgres database before using the hosted app.')
@@ -53,6 +84,7 @@ def refresh_workspace():
         WORKSPACE.clear()
         WORKSPACE.update(stored or {})
         WORKSPACE['_version'] = version
+        enforce_support_policy()
     except Exception as error:
         raise OSError('Could not read the hosted database.') from error
 
@@ -98,7 +130,8 @@ def creator_view():
     result['log'] = [event for event in WORKSPACE.get('log', [])
                      if event.get('caseId') == WORKSPACE.get('caseId')
                      and (event.get('actor') == 'Campaign owner'
-                          or event.get('action') in ('Employee decision shared','Campaign launch confirmed','Campaign progress recorded','Employee guidance') and (event.get('action') == 'Employee decision shared' or WORKSPACE.get('enrolled')))]
+                          or event.get('action') in ('Employee decision shared','Campaign launch confirmed','Campaign progress recorded')
+                          or (event.get('action') == 'Employee guidance' and active_intelligence(WORKSPACE)))]
     return result
 
 
@@ -121,8 +154,8 @@ def save_creator(payload):
     elif proposed.get('caseId') != WORKSPACE.get('caseId'):
         raise ValueError('This proposal changed. Sign in again to load the current case.')
     elif action == 'Creator requested intelligence':
-        if WORKSPACE.get('published'):
-            raise ValueError('Review your existing decision.')
+        if WORKSPACE.get('published') or not intelligence_eligible(WORKSPACE):
+            raise ValueError('An advisor request is unavailable for this proposal.')
     elif action == 'Evidence supplied':
         decision = WORKSPACE.get('published') or {}
         details = payload['event']['details']
@@ -141,7 +174,8 @@ def save_creator(payload):
         if (receipt.get('authorized') is not True or receipt.get('decisionId') != decision.get('decisionId')
                 or receipt.get('option') != (decision.get('option') or {}).get('name')):
             raise ValueError('Review and authorize the latest recommendation before submitting.')
-        if (not WORKSPACE.get('enrolled') or WORKSPACE.get('onHold')
+        if (decision.get('decision') != 'Request changes' or WORKSPACE.get('onHold')
+                or (intelligence_eligible(WORKSPACE) and not WORKSPACE.get('enrolled'))
                 or decision.get('revision') != revision or proposed.get('revision') != revision + 1):
             raise ValueError('The current case is unavailable for revision.')
         for key in ('revision', 'proposal', 'text', 'evidence', 'conflicts'):
@@ -154,13 +188,17 @@ def save_creator(payload):
                 or decision.get('revision') != WORKSPACE.get('revision') or WORKSPACE.get('onHold')):
             raise ValueError('This invitation is no longer available.')
         if action == 'Creator enrolled':
+            if not intelligence_eligible(WORKSPACE):
+                raise ValueError('This proposal is outside the advisor pilot. Standard review remains available.')
             WORKSPACE['enrolled'] = True
             if decision.get('supportRequired'):
                 WORKSPACE['status'] = 'Accepted'
         elif action == 'Creator declined support':
+            if not intelligence_eligible(WORKSPACE):
+                raise ValueError('This proposal has no advisor invitation.')
             optional = decision['decision'] == 'Accept' and not decision.get('supportRequired')
             WORKSPACE.update(onHold=not optional, enrolled=False, status='Accepted' if optional else 'Support declined · employee follow-up')
-        elif not WORKSPACE.get('enrolled') or decision['decision'] != 'Request changes':
+        elif decision['decision'] != 'Request changes' or (intelligence_eligible(WORKSPACE) and not WORKSPACE.get('enrolled')):
             raise ValueError('The current case has no active change request.')
         elif action == 'Fallback activated' and decision.get('backup'):
             decision.update(option=decision['backup'], backup=None,
@@ -307,8 +345,17 @@ class Handler(SimpleHTTPRequestHandler):
                     try:
                         if role == 'employee':
                             WORKSPACE.update(data['state'])
+                            prior_cases = {**previous.get('archive', {}), previous.get('caseId'): previous}
+                            for record in [WORKSPACE, *WORKSPACE.get('archive', {}).values()]:
+                                if not record.get('enrolled'):
+                                    continue
+                                prior = prior_cases.get(record.get('caseId')) or {}
+                                record['enrolled'] = bool(active_intelligence(prior)
+                                    and record.get('revision') == prior.get('revision')
+                                    and (record.get('published') or {}).get('decisionId') == (prior.get('published') or {}).get('decisionId'))
                         else:
                             save_creator(data)
+                        enforce_support_policy()
                         WORKSPACE['_version'] = previous.get('_version', 0) + 1
                         if not persist_workspace(expected_version):
                             WORKSPACE.clear()
@@ -336,7 +383,7 @@ class Handler(SimpleHTTPRequestHandler):
                     record = WORKSPACE if primary else WORKSPACE.get('archive', {}).get(case_id)
                     creator = role == 'creator'
                     kinds = ('Creator alternative','Creator accepted guidance','Creator declined guidance') if creator else ('Employee guidance',)
-                    if not record or creator and (not primary or not record.get('enrolled')):
+                    if not record or not active_intelligence(record) or (creator and not primary):
                         return self.send_json({'error':'This workspace is unavailable.'}, 403)
                     message = data['message'].strip()
                     if data['kind'] not in kinds or not 0 < len(message) <= 1200:

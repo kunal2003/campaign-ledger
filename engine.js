@@ -24,9 +24,24 @@ const templates = [
   {...relay,title:'Basin Brew',category:'Food',goal:14000,price:70,cost:48,fixed:6000,cash:2100,deposit:4800,leads:1900,conversion:7,capacity:440,month:5,quote:'Co-packer estimate requires a deposit before production.',prototype:'Pilot batch served at two pop-ups.',traction:'190 tasting signups; online pledge conversion unmeasured.',market:'Small batch cold brew concentrate sold in reusable bottles.'},
   {...relay,title:'Lumen Fold',category:'Design',goal:24000,price:120,cost:43,fixed:8800,cash:8200,deposit:6000,leads:3600,conversion:9,capacity:490,month:10,quote:'Assembly quote LF-23 covers a 490-unit batch.',prototype:'Foldable desk lamp completed thermal and hinge checks.',traction:'3600 opted-in leads from design fairs and referrals.',market:'Portable desk lighting for narrow workspaces.'},
   {...relay,title:'Tideglass',category:'Film & Video',goal:16000,price:50,cost:12,fixed:12300,cash:5200,deposit:3000,leads:2100,conversion:11,capacity:620,month:6,quote:'Production schedule includes a fixed location deposit.',prototype:'Six-minute documentary teaser edited and screened.',traction:'2100 mailing list readers across partner organizations.',market:'A short documentary for coastal conservation audiences.'},
-  {...relay,title:'Common Ground Kit',category:'Crafts',goal:8500,price:50,cost:19,fixed:3900,cash:2800,deposit:1700,leads:1800,conversion:12,capacity:190,month:3,quote:'Local workshop can pack 190 kits in the first batch.',prototype:'Workshop kit tested with three community garden groups.',traction:'1800 subscribers from garden newsletters.',market:'Starter kits for community seed exchanges.'}
+  {...relay,title:'Common Ground Kit',category:'Crafts',goal:8500,price:50,cost:19,fixed:3900,cash:2800,deposit:1700,leads:1800,conversion:12,capacity:190,month:3,quote:'Local workshop can pack 190 kits in the first batch.',prototype:'Workshop kit tested with three community garden groups.',traction:'1800 subscribers from garden newsletters.',market:'Starter kits for community seed exchanges.'},
+  {...relay,title:'Corner Zine',category:'Publishing',goal:200,price:10,cost:3,fixed:100,cash:75,deposit:40,leads:85,conversion:25,capacity:40,quote:'Local printer estimate for 40 zines.',prototype:'A complete eight-page sample is ready.',traction:'85 readers signed up for release updates.',market:'Short-run neighborhood zines.'},
 ];
 const weights=[['Funding outlook',20],['Financial health',20],['Unit economics',20],['Traction',15],['Market opportunity',10],['Ability to deliver',15]];
+const intelligencePolicy = {platformFee:0.05, assumedLift:0.05, advisorCost:48};
+function supportScreen(proposal){
+  const {platformFee,assumedLift,advisorCost}=intelligencePolicy;
+  const goal=proposal?.goal;
+  const usable=typeof proposal?.country==='string'&&proposal.country.toUpperCase()==='US'&&proposal.currency==='USD'&&Number.isFinite(goal)&&goal>0&&goal<=1e9;
+  const feeAtGoal=usable?goal*platformFee:null;
+  const incrementalFee=usable?feeAtGoal*assumedLift:null;
+  return {eligible:usable&&incrementalFee>=advisorCost,feeAtGoal,incrementalFee,advisorCost,
+    minimumGoal:Math.ceil(advisorCost/(platformFee*assumedLift)-1e-9)};
+}
+function offersIntelligence(record){
+  return supportScreen(record.proposal).eligible&&record.published?.revision===record.revision&&
+    ['Accept','Request changes'].includes(record.published.decision)&&!record.onHold;
+}
 const cash = x => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(x);
 const pct = x => (x*100).toFixed(1)+'%';
 const bound=(x,min=0,max=1)=>Math.max(min,Math.min(x,max));
