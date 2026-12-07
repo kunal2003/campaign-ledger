@@ -21,7 +21,7 @@ function byline(person,label){
   return '<div class="reviewer-byline">'+portrait(person)+'<div><small>'+label+'</small><strong>'+person.name+'</strong><span>'+person.field+'</span></div></div>';
 }
 function teamDirectory(){
-  return '<main class="ledger-home"><div class="folio"><header class="folio-head"><b><i></i> Campaign Intelligence</b>'+actions('close-directory','← All workspaces','class="desk-back"')+'</header><h1>The review <em>desk</em></h1><p class="directory-intro">Choose a specialist to open '+(choosingDesk==='live-role'?'live campaigns':'the campaign board')+'.</p><div class="team-directory">'+specialists.map(person=>actions('choose-specialist',portrait(person)+'<small>'+person.field+'</small><strong>'+person.name+'</strong><p>'+person.focus+'</p><span class="desk-enter">Open desk ↗</span>','class="person-card" data-key="'+person.key+'"')).join('')+'</div></div></main>';
+  return '<main class="ledger-home"><div class="folio"><header class="folio-head"><b><i></i> Kairos</b>'+actions('close-directory','← All workspaces','class="desk-back"')+'</header><h1>The review <em>desk</em></h1><p class="directory-intro">Choose a specialist to open '+(choosingDesk==='live-role'?'live campaigns':'the campaign board')+'.</p><div class="team-directory">'+specialists.map(person=>actions('choose-specialist',portrait(person)+'<small>'+person.field+'</small><strong>'+person.name+'</strong><p>'+person.focus+'</p><span class="desk-enter">Open desk ↗</span>','class="person-card" data-key="'+person.key+'"')).join('')+'</div></div></main>';
 }
 function focusLine(p){
   const has=(...v)=>v.every(Number.isFinite);
@@ -88,11 +88,11 @@ const panel=(title,body)=>'<section class="panel"><h2>'+title+'</h2>'+body+'</se
 function shell(inner) {
   const reviewer=specialists.find(person=>person.key===state.published?.reviewerKey);
   const nav=role==='employee'?[['board','Campaign board','◈'],['live-list','Live campaigns','◉'],['history','Historical data','▥'],['log','Activity log','≡']]:
-    [['intake','New proposal','＋'],['proposal','Submission status','▤'],...(state.enrolled&&canEnroll()?[['support','Campaign Intelligence','↗']]:[]),['log','Activity log','≡']];
-  return '<div class="shell"><aside class="sidebar"><div class="brand"><span class="folio-stamp" aria-hidden="true"></span><div>Campaign Ledger<small>Kickstarter project studio</small></div></div><nav>'+
+    [['intake','New proposal','＋'],['proposal','Submission status','▤'],...(state.enrolled&&canEnroll()?[['support','Kairos Intelligence','↗']]:[]),['log','Activity log','≡']];
+  return '<div class="shell"><aside class="sidebar"><div class="brand"><span class="folio-stamp" aria-hidden="true"></span><div>Kairos<small>Campaign intelligence for Kickstarter</small></div></div><nav>'+
     nav.map(([id,name,glyph])=>actions('nav',icon(glyph)+name,'data-page="'+id+'" class="nav '+(page===id?'active':'')+'"'+(page===id?' aria-current="page"':''))).join('')+
     '</nav><div class="sidebar-footer">'+(role==='employee'?portrait(specialist):'<span class="folio-stamp"></span>')+'<div>'+people[role]+'<small>'+(role==='employee'?specialist.field:'Creator studio')+'</small></div></div>'+
-    actions('switch','Sign out','class="switch"')+'</aside><main class="workspace"><div class="desk-mast"><span class="folio-stamp"></span><b>Campaign Intelligence</b>'+(role==='employee'?byline(specialist,'On this desk'):reviewer && ['proposal','support'].includes(page)?byline(reviewer,'Your reviewer'):'<span>Creator studio</span>')+'</div>'+inner+'</main></div>';
+    actions('switch','Sign out','class="switch"')+'</aside><main class="workspace"><div class="desk-mast"><span class="folio-stamp"></span><b>Kairos</b>'+(role==='employee'?byline(specialist,'On this desk'):reviewer && ['proposal','support'].includes(page)?byline(reviewer,'Your reviewer'):'<span>Creator studio</span>')+'</div>'+inner+'</main></div>';
 }
 const chapters=[
   ['Your idea','A name makes your idea easier to share.',['title','idea']],
@@ -334,7 +334,7 @@ function roles(){
   const card=(action,title,detail,shape)=>actions(action,
     '<span aria-hidden="true" class="engraving '+shape+'">'+Array.from({length:18},(_,i)=>'<i style="--i:'+i+'"></i>').join('')+'</span><strong>'+title+'</strong><small>'+detail+'</small><span class="door-arrow" aria-hidden="true">↗</span>',
     'class="launch-card"');
-  return '<main class="ledger-home"><div class="folio"><header class="folio-head"><b><i aria-hidden="true"></i> Campaign Intelligence</b><span>Kickstarter project studio</span></header><h1>Campaign <em>Ledger</em></h1><nav class="doors" aria-label="Choose a workspace">'+
+  return '<main class="ledger-home"><div class="folio"><header class="folio-head"><b><i aria-hidden="true"></i> Kairos</b><span>Campaign intelligence for Kickstarter</span></header><h1><em>Kairos</em></h1><nav class="doors" aria-label="Choose a workspace">'+
     card('creator-role','Creator','Prepare a proposal and follow its progress.','fold')+
     card('directory','Review studio','Choose a specialist and examine a proposal.','orbit')+
     card('live-directory','Live campaigns','Track pledges and act on funding gaps.','wave')+'</nav></div></main>';
@@ -689,7 +689,7 @@ function employee() {
   if(currentTab==='Recommendation'){
     const issues=unresolved(r.s).concat(r.missingEvidence.map(fieldName));
     const intake=state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence');
-    content=panel('Campaign Intelligence enrollment',note(intake?'The creator requested the service.':'The creator can request the service after submission.')+note(issues.length?'Recommend assisted review. Open findings: '+issues.join(' · '):'Recommend optional support. The submitted plan meets the current financial checks.')+note('The reviewer decides whether enrollment is a condition of acceptance.'))+decisionDesk(r);
+    content=panel('Kairos Intelligence enrollment',note(intake?'The creator requested the service.':'The creator can request the service after submission.')+note(issues.length?'Recommend assisted review. Open findings: '+issues.join(' · '):'Recommend optional support. The submitted plan meets the current financial checks.')+note('The reviewer decides whether enrollment is a condition of acceptance.'))+decisionDesk(r);
     if(state.enrolled)content+=intelligencePanel(state.caseId,state,true);
   }
   return header('Campaign review','Evaluate campaign viability, funding scenarios, and evidence.',actions('run',runProgress!==null?'Review running…':'Run proposal review','class="primary" '+(runProgress!==null?'disabled':'')))+
@@ -707,7 +707,7 @@ function creator() {
     const s=scenario(p);
     const rec=s.capacityGap>0?20:s.gap>0||s.funded===false?15:10;
     const tierReason=rec===20?'Expected demand exceeds stated supplier capacity.':rec===15?'The plan has a funding or cash timing gap to address.':'The basic budget and outreach tools cover the needs identified from the available inputs.';
-    return header('Campaign Intelligence','Your guidance, campaign progress and decisions.')+intelligencePanel(state.caseId,state,false)+
+    return header('Kairos Intelligence','Your guidance, campaign progress and decisions.')+intelligencePanel(state.caseId,state,false)+
       (state.published?panel('Latest employee decision',tag(state.published.decision,'lime')+note(state.published.message)+note('Suggested option · '+state.published.option.name)+(state.published.option.human?tag('Human recommended · AI reviewed'):'')+
         (state.published.decision==='Accept'?'<p class="outcome">'+tag('Onboarding unlocked','lime')+'</p>':'')+(Object.keys(state.published.option.changes).length&&state.published.decision==='Request changes'?actions('apply-plan','Use this option in a revision','class="primary"'):'')):'')+
       (state.published?.options?.length>0?panel('Scenarios reviewed by Kickstarter',compareCards(state.published.options,state.published.proposal||state.proposal)):'')+
@@ -718,9 +718,9 @@ function creator() {
   if(page==='proposal'){
     const decision=state.published?.revision===state.revision?state.published:null;
     return header('Submission status',escapeHTML(p.title||'Current proposal'))+panel(state.status,
-      note('Campaign Intelligence offers ongoing funding and delivery guidance. Your reviewer will assess whether support is optional or required for this proposal.')+(decision?.supportRequired?note('Enrollment is required before this acceptance takes effect.'):'')+(!decision&&state.log.some(e=>e.caseId===state.caseId&&e.action==='Proposal submitted')?(state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence')?note('Enrollment request sent.'):actions('request-intelligence','Request Campaign Intelligence')):'')+note(decision?decision.message:'The employee can open this case in Campaign review.')+
+      note('Kairos Intelligence offers ongoing funding and delivery guidance. Your reviewer will assess whether support is optional or required for this proposal.')+(decision?.supportRequired?note('Enrollment is required before this acceptance takes effect.'):'')+(!decision&&state.log.some(e=>e.caseId===state.caseId&&e.action==='Proposal submitted')?(state.log.some(e=>e.caseId===state.caseId&&e.action==='Creator requested intelligence')?note('Enrollment request sent.'):actions('request-intelligence','Request Kairos Intelligence')):'')+note(decision?decision.message:'The employee can open this case in Campaign review.')+
       (decision?.decision==='Hold for evidence'?'<label for="hold-proof">Your response to the reviewer</label><textarea id="hold-proof" maxlength="2000" rows="3"></textarea>'+actions('send-proof','Send evidence for review','class="primary"'):'')+
-      (canEnroll()?compareCards([decision.option],decision.proposal||p)+'<div class="support-actions">'+(state.enrolled?actions('enter','Open Campaign Intelligence ↗','class="primary"'):actions('enroll','Accept invitation &amp; enroll','class="primary"'))+actions('decline','Decline support','class="secondary"')+'</div>':''))+(p.goal?preflight(p):'');
+      (canEnroll()?compareCards([decision.option],decision.proposal||p)+'<div class="support-actions">'+(state.enrolled?actions('enter','Open Kairos Intelligence ↗','class="primary"'):actions('enroll','Accept invitation &amp; enroll','class="primary"'))+actions('decline','Decline support','class="secondary"')+'</div>':''))+(p.goal?preflight(p):'');
   }
   return proposalJourney();
 }
@@ -1019,4 +1019,4 @@ render();
 
 fetch('/api/session').then(response=>response.json()).then(session=>{
   if(session.role&&!role&&!working)enterSession(session);
-}).catch(()=>toast('Start Campaign Ledger with Launch.command.'));
+}).catch(()=>toast('Start Kairos with Launch.command.'));

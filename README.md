@@ -1,4 +1,4 @@
-# Campaign Intelligence · Prototype 1
+# Kairos · Campaign Intelligence
 
 Double-click **Launch.command** on your Mac. Leave its Terminal window open while you use [the local app](http://127.0.0.1:8765). From Terminal you can also run `python3 server.py` in this folder. It uses a loopback-only Python server. No API key, request credits, or paid service is required for the prepared demo.
 
