@@ -167,6 +167,10 @@ function restoreDraft(){
     const draft=JSON.parse(sessionStorage.getItem('creator-draft'));
     if(draft?.version===2&&draft?.answers&&Number.isInteger(draft.chapter)&&draft.chapter>=0&&draft.chapter<=chapters.length){
       answers=draft.answers;chapter=draft.chapter;
+      if (answers.title==='Relay One' && answers.quote===relay.quote && answers.market===relay.market) {
+        answers.title=relay.title;
+        rememberDraft();
+      }
     }
   }catch{}
 }

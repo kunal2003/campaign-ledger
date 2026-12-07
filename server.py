@@ -60,9 +60,34 @@ def enforce_support_policy():
                 record['status'] = 'Accepted'
 
 
+def rename_legacy_demo():
+    """Apply the demo's current name to workspace records saved before the rename."""
+    old, new = 'Relay One', 'GridSignal'
+    for record in [WORKSPACE, *WORKSPACE.get('archive', {}).values()]:
+        proposal = record.get('proposal') or {}
+        if proposal.get('title') != old:
+            continue
+        original_sample = record.get('source') == 'Synthetic case · ' + old
+        questionnaire_sample = (
+            record.get('source') == 'Creator questionnaire'
+            and proposal.get('quote') == 'Supplier quote R-14 specifies an $8,000 deposit before production.'
+            and proposal.get('market') == 'Local-first home energy monitor for renters. Comparable retail products range from $89 to $149.'
+        )
+        if not (original_sample or questionnaire_sample):
+            continue
+        proposal['title'] = new
+        for key in ('source', 'text'):
+            if isinstance(record.get(key), str):
+                record[key] = record[key].replace(old, new)
+        title_evidence = (record.get('evidence') or {}).get('title')
+        if isinstance(title_evidence, str):
+            record['evidence']['title'] = title_evidence.replace(old, new)
+
+
 def refresh_workspace():
     """Reload the shared workspace from Postgres when running as serverless functions."""
     if not os.environ.get('VERCEL'):
+        rename_legacy_demo()
         enforce_support_policy()
         return
     if not DATABASE_URL:
@@ -84,6 +109,7 @@ def refresh_workspace():
         WORKSPACE.clear()
         WORKSPACE.update(stored or {})
         WORKSPACE['_version'] = version
+        rename_legacy_demo()
         enforce_support_policy()
     except Exception as error:
         raise OSError('Could not read the hosted database.') from error
