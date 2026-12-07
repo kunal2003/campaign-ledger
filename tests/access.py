@@ -72,3 +72,33 @@ request('/history.json', expected=403)
 request('/api/login', {'role': 'creator'})
 assert 'weights' not in request('/api/session')['state']
 print('Role separation and shared proposal verified.')
+
+sample = {
+    **case,
+    'caseId': str(uuid.uuid4()),
+    'source': 'Creator questionnaire',
+    'proposal': {
+        **case['proposal'],
+        'title': 'GridSignal',
+        'quote': 'Supplier quote R-14 specifies an $8,000 deposit before production.',
+        'market': 'Local-first home energy monitor for renters. Comparable retail products range from $89 to $149.',
+    },
+}
+submit = {'role': 'creator', 'action': 'Proposal submitted', 'state': sample,
+          'event': {'details': {}, 'time': ''}}
+request('/api/workspace', submit)
+preview = request('/api/session', client=second)
+assert preview['state']['caseId'] == sample['caseId']
+reset = {'role': 'creator', 'action': 'Reset GridSignal demo'}
+request('/api/workspace', {**reset, 'role': 'employee'}, 403, client=second)
+request('/api/workspace', {**submit, 'state': {**sample, 'caseId': str(uuid.uuid4())}})
+request('/api/workspace', reset, 409, seen=preview['version'])
+request('/api/session')
+fresh = request('/api/workspace', reset)
+assert fresh['state']['caseId'] is None and not fresh['state']['log']
+assert request('/api/workspace', reset)['version'] == fresh['version']
+board = request('/api/session', client=second)['state']
+assert list(board['archive']) == [case['caseId']]
+assert board['archive'][case['caseId']]['proposal']['title'] == 'Access test'
+assert all(event['caseId'] == case['caseId'] for event in board['log'])
+print('Sample reset clears repeated attempts, preserves other campaigns, and rejects stale or wrong-role writes.')

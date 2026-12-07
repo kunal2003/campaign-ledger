@@ -103,6 +103,7 @@ function shell(inner) {
     [['intake','New proposal','＋'],['proposal','Submission status','▤'],...(state.enrolled&&canEnroll()?[['support','Kairos Intelligence','↗']]:[]),['log','Activity log','≡']];
   return '<div class="shell"><aside class="sidebar"><div class="brand"><span class="folio-stamp" aria-hidden="true"></span><div>Kairos<small>Campaign intelligence for Kickstarter</small></div></div><nav>'+
     nav.map(([id,name,glyph])=>actions('nav',icon(glyph)+name,'data-page="'+id+'" class="nav '+(page===id?'active':'')+'"'+(page===id?' aria-current="page"':''))).join('')+
+    (role==='creator'?actions('reset-demo','Reset demo case','class="nav"'):'')+
     '</nav><div class="sidebar-footer">'+(role==='employee'?portrait(specialist):'<span class="folio-stamp"></span>')+'<div>'+people[role]+'<small>'+(role==='employee'?specialist.field:'Creator studio')+'</small></div></div>'+
     actions('switch','Sign out','class="switch"')+'</aside><main class="workspace"><div class="desk-mast"><span class="folio-stamp"></span><b>Kairos</b>'+(role==='employee'?byline(specialist,'On this desk'):reviewer && ['proposal','support'].includes(page)?byline(reviewer,'Your reviewer'):'<span>Creator studio</span>')+'</div>'+inner+'</main></div>';
 }
@@ -399,7 +400,7 @@ document.addEventListener('submit',async event=>{
   if(event.target.id==='guided-proposal'){event.preventDefault();await advanceProposal();}
 });
 let primaryCase=null, liveId=null;
-function allCases(){return {...state.archive,[state.caseId]:state};}
+function allCases(){return {...state.archive,...(state.caseId?{[state.caseId]:state}:{})};}
 function updatesFor(id){return state.log.filter(e=>e.caseId===id&&e.action==='Campaign progress recorded');}
 function isLive(id){return state.log.some(e=>e.caseId===id&&e.action==='Campaign launch confirmed');}
 function caseAction(action,title,id){
@@ -426,7 +427,7 @@ async function refreshBoard(manual=false){
 }
 if(typeof window!=='undefined')window.setInterval(()=>{if(!document.hidden)refreshBoard();},15000);
 function campaignBoard(){
-  const records=[[state.caseId,state],...Object.entries(state.archive||{}).filter(([id])=>id!==state.caseId).reverse()];
+  const records=[...(state.caseId?[[state.caseId,state]]:[]),...Object.entries(state.archive||{}).filter(([id])=>id!==state.caseId).reverse()];
   const rows=(live)=>records.filter(([id])=>isLive(id)===live).map(([id,r])=>{
     const last=updatesFor(id)[0];
     const info=live?(last?money(last.details.pledged)+' pledged · '+last.details.backers+' backers':'Awaiting first progress update'):r.status;
@@ -737,6 +738,8 @@ function creator() {
       panel('Campaign support plan','<ol class="essentials"><li>'+escapeHTML(s.breakEven===null?'Confirm the variable costs and fees before setting the budget.':'Budget for at least '+s.breakEven+' rewards to cover listed fixed costs at the current price.')+'</li><li>'+escapeHTML(s.gap===null?'Record available project cash and the supplier’s deposit.':s.gap>0?'Obtain a revised quote or secure '+cash(s.gap)+' before payout.':'Confirm the deposit timing in writing with the supplier.')+'</li><li>'+escapeHTML(s.requiredConversion===null?'Identify one reachable audience and measure its interest before launch.':'Send a sample of your list to a prelaunch page and measure sign-ups. Recheck whether '+pct(s.requiredConversion)+' pledge conversion from your full list is plausible.')+'</li></ol>')+creatorRevision(p);
   }
   if(page==='proposal'||page==='support'){
+    if(!state.caseId)return header('Submission status','No proposal has been submitted.')+
+      actions('nav','Open new proposal','data-page="intake" class="primary"');
     const decision=state.published?.revision===state.revision?state.published:null;
     const eligible=supportScreen(p).eligible;
     const submitted=state.log.some(e=>e.caseId===state.caseId&&e.action==='Proposal submitted');
@@ -784,6 +787,7 @@ function render() {
   if(role==='creator'&&page==='support') previewRevision();
 }
 function archiveActive(){
+  if(!state.caseId)return;
   const {archive,log,weights,...record}=state;
   state.archive={...(archive||{}),[state.caseId]:JSON.parse(JSON.stringify(record))};
 }
@@ -894,6 +898,26 @@ document.addEventListener('click',async (event)=>{
   const employeeActions=['demo-review','refresh-board','launch-case','open-live','open-review','restore','tab','run','weights','save-calculation','suggestion','compare','add-option','publish','reveal'];
   const creatorActions=['submit-reviewed','edit-chapter','previous-step','enter','enroll','decline','unable','apply-plan','revision','choose-plan'];
   if(!role||(employeeActions.includes(a)&&role!=='employee')||(creatorActions.includes(a)&&role!=='creator'))return;
+  if(a==='reset-demo'&&role==='creator'){
+    if(!window.confirm('Start a fresh GridSignal rehearsal? This clears shared GridSignal demo attempts and replaces the draft in this tab with the prefilled sample.'))return;
+    working=true;
+    b.disabled=true;
+    try{
+      await writes;
+      const session=await call('/api/workspace',JSON.stringify({role,action:'Reset GridSignal demo'}),'application/json');
+      resetJourney();
+      await enterSession(session);
+      answers=demoAnswers();
+      chapter=chapters.length;
+      rememberDraft();
+      page='intake';
+      render();
+      q('.page-head h1')?.focus();
+      toast('GridSignal reset. Your fresh sample is ready to submit.');
+    }catch(error){toast(error.message);}
+    finally{working=false;b.disabled=false;}
+    return;
+  }
   if(a==='demo-analysis'&&role==='creator'&&page==='intake'&&chapter===0){
     if(q('#answer-title')?.value?.trim()||q('#answer-idea')?.value?.trim()){toast('Your draft already has answers. Clear the first step to try the sample.');return;}
     answers=demoAnswers();chapter=chapters.length;rememberDraft();render();return;

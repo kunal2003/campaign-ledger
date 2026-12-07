@@ -60,20 +60,29 @@ def enforce_support_policy():
                 record['status'] = 'Accepted'
 
 
+def is_gridsignal_sample(record):
+    if record.get('sample') == 'gridsignal':
+        return True
+    proposal = record.get('proposal') or {}
+    title = proposal.get('title')
+    if title not in ('Relay One', 'GridSignal'):
+        return False
+    return record.get('source') == f'Synthetic case · {title}' or (
+        record.get('source') == 'Creator questionnaire'
+        and proposal.get('quote') == 'Supplier quote R-14 specifies an $8,000 deposit before production.'
+        and proposal.get('market') == 'Local-first home energy monitor for renters. Comparable retail products range from $89 to $149.'
+    )
+
+
 def rename_legacy_demo():
-    """Apply the demo's current name to workspace records saved before the rename."""
+    """Give saved samples the current name and mark them for future resets."""
     old, new = 'Relay One', 'GridSignal'
     for record in [WORKSPACE, *WORKSPACE.get('archive', {}).values()]:
+        if not is_gridsignal_sample(record):
+            continue
+        record['sample'] = 'gridsignal'
         proposal = record.get('proposal') or {}
         if proposal.get('title') != old:
-            continue
-        original_sample = record.get('source') == 'Synthetic case · ' + old
-        questionnaire_sample = (
-            record.get('source') == 'Creator questionnaire'
-            and proposal.get('quote') == 'Supplier quote R-14 specifies an $8,000 deposit before production.'
-            and proposal.get('market') == 'Local-first home energy monitor for renters. Comparable retail products range from $89 to $149.'
-        )
-        if not (original_sample or questionnaire_sample):
             continue
         proposal['title'] = new
         for key in ('source', 'text'):
@@ -82,6 +91,21 @@ def rename_legacy_demo():
         title_evidence = (record.get('evidence') or {}).get('title')
         if isinstance(title_evidence, str):
             record['evidence']['title'] = title_evidence.replace(old, new)
+
+
+def reset_gridsignal_demo():
+    archive = WORKSPACE.get('archive', {})
+    removed_ids = {case_id for case_id, record in archive.items() if is_gridsignal_sample(record)}
+    if is_gridsignal_sample(WORKSPACE):
+        removed_ids.add(WORKSPACE.get('caseId'))
+        for key in list(WORKSPACE):
+            if key not in ('archive', 'log', 'weights', '_version'):
+                del WORKSPACE[key]
+        WORKSPACE.update(caseId=None, proposal={}, status='No proposal submitted')
+    if removed_ids:
+        WORKSPACE['archive'] = {case_id: record for case_id, record in archive.items() if case_id not in removed_ids}
+        WORKSPACE['log'] = [event for event in WORKSPACE.get('log', []) if event.get('caseId') not in removed_ids]
+    return bool(removed_ids)
 
 
 def refresh_workspace():
@@ -175,6 +199,9 @@ def save_creator(payload):
             }
         allowed = ('caseId', 'revision', 'proposal', 'text', 'evidence', 'source', 'conflicts')
         WORKSPACE.update({key: proposed[key] for key in allowed})
+        WORKSPACE.pop('sample', None)
+        if is_gridsignal_sample(WORKSPACE):
+            WORKSPACE['sample'] = 'gridsignal'
         WORKSPACE.update(status='Ready for review', ran=False, options=[], published=None,
                          enrolled=False, onHold=False, chosen=None)
     elif proposed.get('caseId') != WORKSPACE.get('caseId'):
@@ -369,7 +396,13 @@ class Handler(SimpleHTTPRequestHandler):
                     previous = json.loads(json.dumps(WORKSPACE))
                     expected_version = previous.get('_version', 0)
                     try:
-                        if role == 'employee':
+                        reset_demo = data.get('action') == 'Reset GridSignal demo'
+                        if reset_demo:
+                            if role != 'creator':
+                                return self.send_json({'error': 'Open the Creator workspace to reset the sample.'}, 403)
+                            if not reset_gridsignal_demo():
+                                return self.send_json(self.session_data(role))
+                        elif role == 'employee':
                             WORKSPACE.update(data['state'])
                             prior_cases = {**previous.get('archive', {}), previous.get('caseId'): previous}
                             for record in [WORKSPACE, *WORKSPACE.get('archive', {}).values()]:
@@ -391,6 +424,8 @@ class Handler(SimpleHTTPRequestHandler):
                         WORKSPACE.clear()
                         WORKSPACE.update(previous)
                         raise
+                    if reset_demo:
+                        return self.send_json(self.session_data(role))
                     return self.send_json({'version': WORKSPACE['_version']})
             except OSError:
                 return self.send_json({'error': 'Could not save this workspace. Check the database connection and try again.'}, 503)

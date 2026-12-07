@@ -16,6 +16,8 @@ The Vercel Python runtime is currently documented as Beta. Proposal review, hist
 
 ## A five-minute demo
 
+For a repeat rehearsal, choose **Creator → Reset demo case**. Confirm to clear prior GridSignal attempts and open a new prefilled analysis. The reviewer sees the fresh proposal after you submit it.
+
 1. Choose **Creator** and select **Try launch analysis with a sample campaign** for the classroom shortcut, or answer the guided questions for your own proposal. Choose **Run launch analysis** to compare the historical funding estimate, financial plan and measured demand. Edit any answer or choose **Submit for employee review**. From the submission status, **Sign out**, then choose **Kickstarter employee** to open the review workspace.
 2. On the employee **Campaign board**, choose **Review proposal**. For an accepted campaign, confirm its launch before recording actual pledge and backer totals in **Live campaigns**. Expand a weighted category and **Inspect source evidence** to see its rule, calculation, and proposal inputs.
 3. Under **Scenarios**, select a plan, edit its assumptions in the calculator, and save the alternative to compare it with the original.
