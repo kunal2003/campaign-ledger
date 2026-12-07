@@ -355,7 +355,7 @@ async function enterSession(session, landing){
   openWorkspace(session.role, landing);
   if(role==='employee'){
     try{
-      const response=await fetch('history.json');
+      const response=await fetch('/api/history');
       if(!response.ok)throw Error();
       const data=await response.json();
       if(role==='employee'){

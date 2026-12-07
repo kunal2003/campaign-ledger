@@ -1,4 +1,6 @@
 import functools
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -16,6 +18,8 @@ ROOT = Path(__file__).resolve().parent
 OLLAMA = 'http://127.0.0.1:11434'
 PORT = int(os.environ.get('PROTOTYPE_PORT', '8765'))
 WORKSPACE_FILE = Path(os.environ.get('PROTOTYPE_WORKSPACE_FILE', ROOT / 'runtime-workspace.json'))
+DATABASE_URL = os.environ.get('POSTGRES_URL') or os.environ.get('DATABASE_URL')
+SESSION_SECRET = os.environ.get('SESSION_SECRET')
 
 SESSIONS = {}
 WORKSPACE = {}
@@ -26,7 +30,51 @@ if WORKSPACE_FILE.exists():
     WORKSPACE = json.loads(WORKSPACE_FILE.read_text(encoding='utf-8'))
 
 
-def persist_workspace():
+def refresh_workspace():
+    """Reload the shared workspace from Postgres when running as serverless functions."""
+    if not os.environ.get('VERCEL'):
+        return
+    if not DATABASE_URL:
+        raise RuntimeError('Connect a Postgres database before using the hosted app.')
+    try:
+        import psycopg2
+        with psycopg2.connect(DATABASE_URL) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute('''CREATE TABLE IF NOT EXISTS campaign_ledger_state (
+                    singleton SMALLINT PRIMARY KEY CHECK (singleton = 1),
+                    version BIGINT NOT NULL,
+                    state JSONB NOT NULL
+                )''')
+                cursor.execute("INSERT INTO campaign_ledger_state (singleton, version, state) VALUES (1, 0, '{}'::jsonb) ON CONFLICT (singleton) DO NOTHING")
+                cursor.execute('SELECT state, version FROM campaign_ledger_state WHERE singleton = 1')
+                stored, version = cursor.fetchone()
+        if isinstance(stored, str):
+            stored = json.loads(stored)
+        WORKSPACE.clear()
+        WORKSPACE.update(stored or {})
+        WORKSPACE['_version'] = version
+    except Exception as error:
+        raise OSError('Could not read the hosted database.') from error
+
+
+def persist_workspace(expected_version=None):
+    if os.environ.get('VERCEL'):
+        if not DATABASE_URL:
+            raise OSError('Connect a Postgres database before saving hosted data.')
+        try:
+            import psycopg2
+            expected_version = WORKSPACE.get('_version', 1) - 1 if expected_version is None else expected_version
+            with psycopg2.connect(DATABASE_URL) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute('''UPDATE campaign_ledger_state
+                        SET state = %s::jsonb, version = %s
+                        WHERE singleton = 1 AND version = %s''',
+                        (json.dumps(WORKSPACE), WORKSPACE.get('_version', 0), expected_version))
+                    if cursor.rowcount != 1:
+                        return False
+            return True
+        except Exception as error:
+            raise OSError('Could not save the hosted database.') from error
     WORKSPACE_FILE.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
     try:
@@ -40,6 +88,7 @@ def persist_workspace():
     finally:
         if temporary_path is not None and temporary_path.exists():
             temporary_path.unlink()
+    return True
 
 
 def creator_view():
@@ -147,6 +196,16 @@ class Handler(SimpleHTTPRequestHandler):
     def current_version_matches(self):
         return self.headers.get('If-Match') == f'"{WORKSPACE.get("_version", 0)}"'
 
+    def issue_session(self, role):
+        if SESSION_SECRET:
+            expires = int(time.time()) + SESSION_TTL
+            payload = f'{role}.{expires}.{secrets.token_urlsafe(18)}'
+            signature = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+            return f'{payload}.{signature}'
+        token = secrets.token_urlsafe(32)
+        SESSIONS[token] = (role, time.monotonic() + SESSION_TTL)
+        return token
+
     def stale_workspace(self):
         return self.send_json({'error': 'This workspace has changed. Load the latest saved version.',
                                'code': 'workspace_changed'}, 409)
@@ -157,15 +216,33 @@ class Handler(SimpleHTTPRequestHandler):
         except CookieError:
             return None, None
         token = cookie.value if cookie else None
+        if SESSION_SECRET and token:
+            try:
+                role, expires, nonce, signature = token.split('.', 3)
+                payload = f'{role}.{expires}.{nonce}'
+                expected = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+                valid = hmac.compare_digest(signature, expected) and int(expires) > time.time()
+                return token, role if valid and role in ('creator', 'employee') else None
+            except (ValueError, TypeError):
+                return token, None
         role, expires = SESSIONS.get(token, (None, 0))
         return token, role if expires > time.monotonic() else None
 
     def do_GET(self):
+        try:
+            with LOCK:
+                refresh_workspace()
+        except (OSError, RuntimeError):
+            return self.send_json({'error': 'Hosted storage is not ready. Connect a Postgres database in Vercel.'}, 503)
         if self.path == '/api/session':
             with LOCK:
                 role = self.session()[1]
                 return self.send_json(self.session_data(role))
         if self.path == '/history.json':
+            if self.session()[1] != 'employee':
+                return self.send_json({'error': 'Employee sign-in required.'}, 403)
+            return self.send_json(json.loads((ROOT / 'history.json').read_text()))
+        if self.path == '/api/history':
             if self.session()[1] != 'employee':
                 return self.send_json({'error': 'Employee sign-in required.'}, 403)
             return self.send_json(json.loads((ROOT / 'history.json').read_text()))
@@ -181,12 +258,23 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
     def do_POST(self):
-        if self.headers.get('Origin') not in (None, f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}'):
+        origin = self.headers.get('Origin')
+        host = self.headers.get('Host', '')
+        scheme = self.headers.get('X-Forwarded-Proto', 'http').split(',')[0].strip()
+        allowed_origins = {None, f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}', f'{scheme}://{host}'}
+        if os.environ.get('VERCEL'):
+            allowed_origins.add(f'https://{host}')
+        if origin not in allowed_origins:
             return self.send_json({'error': 'Open the prototype from its local address.'}, 403)
         length = int(self.headers.get('Content-Length', '0'))
         if not 0 < length <= 10_000_000:
             return self.send_json({'error': 'Upload a file under 10 MB.'}, 413)
         raw = self.rfile.read(length)
+        try:
+            with LOCK:
+                refresh_workspace()
+        except (OSError, RuntimeError):
+            return self.send_json({'error': 'Hosted storage is not ready. Connect a Postgres database in Vercel.'}, 503)
         token, role = self.session()
         if self.path in ('/api/login', '/api/logout', '/api/workspace'):
             try:
@@ -194,17 +282,20 @@ class Handler(SimpleHTTPRequestHandler):
                 with LOCK:
                     if self.path == '/api/logout':
                         SESSIONS.pop(token, None)
-                        return self.send_json({}, cookie='campaign_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
+                        secure = '; Secure' if os.environ.get('VERCEL') else ''
+                        return self.send_json({}, cookie='campaign_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'+secure)
                     if self.path == '/api/login':
                         if role:
                             return self.send_json({'error': 'Sign out before changing roles.'}, 409)
+                        if os.environ.get('VERCEL') and not SESSION_SECRET:
+                            return self.send_json({'error': 'Set SESSION_SECRET in Vercel before signing in.'}, 503)
                         requested = data.get('role')
                         if requested not in ('creator', 'employee'):
                             raise ValueError('Choose a workspace.')
-                        token = secrets.token_urlsafe(32)
-                        SESSIONS[token] = (requested, time.monotonic() + SESSION_TTL)
+                        token = self.issue_session(requested)
+                        secure = '; Secure' if os.environ.get('VERCEL') else ''
                         return self.send_json(self.session_data(requested),
-                                              cookie=f'campaign_session={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict')
+                                              cookie=f'campaign_session={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict'+secure)
                     if data.get('role') != role:
                         return self.send_json({'error': 'Your session changed. Sign in again.'}, 403)
                     if role not in ('employee', 'creator'):
@@ -212,20 +303,24 @@ class Handler(SimpleHTTPRequestHandler):
                     if not self.current_version_matches():
                         return self.stale_workspace()
                     previous = json.loads(json.dumps(WORKSPACE))
+                    expected_version = previous.get('_version', 0)
                     try:
                         if role == 'employee':
                             WORKSPACE.update(data['state'])
                         else:
                             save_creator(data)
                         WORKSPACE['_version'] = previous.get('_version', 0) + 1
-                        persist_workspace()
+                        if not persist_workspace(expected_version):
+                            WORKSPACE.clear()
+                            WORKSPACE.update(previous)
+                            return self.stale_workspace()
                     except Exception:
                         WORKSPACE.clear()
                         WORKSPACE.update(previous)
                         raise
                     return self.send_json({'version': WORKSPACE['_version']})
             except OSError:
-                return self.send_json({'error': 'Could not save this workspace. Check the folder permissions and try again.'}, 503)
+                return self.send_json({'error': 'Could not save this workspace. Check the database connection and try again.'}, 503)
             except (KeyError, ValueError, TypeError, AttributeError) as error:
                 return self.send_json({'error': str(error)}, 400)
         if role not in ('creator', 'employee'):
@@ -264,7 +359,11 @@ class Handler(SimpleHTTPRequestHandler):
                     log.insert(0,event)
                     WORKSPACE['_version'] = version + 1
                     try:
-                        persist_workspace()
+                        if not persist_workspace(version):
+                            log.pop(0)
+                            WORKSPACE['_version'] = version
+                            refresh_workspace()
+                            return self.stale_workspace()
                     except OSError:
                         log.pop(0)
                         WORKSPACE['_version'] = version
@@ -290,16 +389,21 @@ class Handler(SimpleHTTPRequestHandler):
                 with tempfile.NamedTemporaryFile(suffix='.pdf') as pdf:
                     pdf.write(raw)
                     pdf.flush()
-                    result = subprocess.run(
-                        ['swift', str(ROOT / 'pdf-text.swift'), pdf.name],
-                        capture_output=True, text=True, timeout=45, check=True,
-                        env={**os.environ,'CLANG_MODULE_CACHE_PATH':tempfile.gettempdir()+'/prototype-swift-cache'})
-                extracted = result.stdout.strip()
+                    if os.environ.get('VERCEL'):
+                        from pypdf import PdfReader
+                        reader = PdfReader(pdf.name)
+                        extracted = '\n'.join(page.extract_text() or '' for page in reader.pages)
+                    else:
+                        result = subprocess.run(
+                            ['swift', str(ROOT / 'pdf-text.swift'), pdf.name],
+                            capture_output=True, text=True, timeout=45, check=True,
+                            env={**os.environ,'CLANG_MODULE_CACHE_PATH':tempfile.gettempdir()+'/prototype-swift-cache'})
+                        extracted = result.stdout.strip()
                 if not extracted:
                     return self.send_json({'error':'This PDF has no selectable text. Use a text-based PDF or paste the proposal.'}, 422)
                 return self.send_json({'text':extracted[:80000]})
-            except (subprocess.SubprocessError, OSError):
-                return self.send_json({'error':'PDFKit could not read this file. Use an unlocked PDF of up to 60 pages.'}, 422)
+            except Exception:
+                return self.send_json({'error':'The PDF could not be read. Use an unlocked, text-based PDF of up to 60 pages.'}, 422)
         if self.path == '/api/interpret':
             try:
                 data = json.loads(raw)

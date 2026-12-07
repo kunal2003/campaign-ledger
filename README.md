@@ -2,6 +2,18 @@
 
 Double-click **Launch.command** on your Mac. Leave its Terminal window open while you use [the local app](http://127.0.0.1:8765). From Terminal you can also run `python3 server.py` in this folder. It uses a loopback-only Python server. No API key, request credits, or paid service is required for the prepared demo.
 
+## Deploying on Vercel
+
+This project serves its HTML, CSS, and JavaScript as static files and runs its existing Python request handlers as Vercel Functions. For hosted use, campaign state must live in Postgres: Vercel Functions have a read-only project filesystem, so the local `runtime-workspace.json` file cannot be used for durable hosted saves. The app creates its small shared-state table the first time it connects.
+
+1. In Vercel, choose **Add New → Project**, import `kunal2003/campaign-ledger` from GitHub, and keep the project root at `./`.
+2. Choose **Other** as the framework preset. Leave the build command and output directory blank; Vercel serves the frontend files and detects the Python functions in `api/`.
+3. From the project’s **Storage** area, connect a Postgres integration such as Neon or Supabase. Make sure the project receives `POSTGRES_URL` or `DATABASE_URL`.
+4. In **Settings → Environment Variables**, add `SESSION_SECRET` with a long random value. For example, run `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` locally and paste its output into Vercel. Do not commit the secret.
+5. Deploy. After environment variables are added, redeploy once so the functions receive them. The same GitHub `main` branch can then trigger future deployments automatically.
+
+The Vercel Python runtime is currently documented as Beta. Proposal review, history, campaign updates, and PDF text extraction are handled by the hosted functions; their shared state is stored in the connected Postgres database. The optional local Ollama interpreter is unavailable on Vercel unless a separate reachable model service is configured. This remains a class prototype: its workspace choice is a demo role selector, not real employee identity verification, so use synthetic/demo campaign data only.
+
 ## A five-minute demo
 
 1. Choose **Creator** and select **Try launch analysis with a sample campaign** for the classroom shortcut, or answer the guided questions for your own proposal. Choose **Run launch analysis** to compare the historical funding estimate, financial plan and measured demand. Edit any answer or choose **Submit for employee review**. From the submission status, **Sign out**, then choose **Kickstarter employee** to open the review workspace.
